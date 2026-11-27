@@ -70,3 +70,51 @@ body {
 
 /* From Patient: content from a Patient Narration that the Clinician has not confirmed yet. */
 .mark-patient { border-left: 3px double var(--color-accent); }
+
+/* ---------- Motion (one curve: --ease-out). Enter with @starting-style, so nothing needs JS to mount. ---------- */
+
+/* Press feedback on any secondary button: confirms the click was heard. */
+.press {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+.press:active:not(:disabled) { transform: scale(0.97); }
+
+/* Toast: a short rise in, a faster fade out, on the same bottom edge. Transitions, so a new toast retargets. */
+.toast { transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out); }
+.toast[data-leaving] { opacity: 0; transition-duration: 120ms; }
+
+/* Patient Screen phase change (story → follow-up questions → thank you). */
+.phase-enter { transition: opacity 300ms var(--ease-out), transform 300ms var(--ease-out); }
+/* Urgent: no rise and no wait. Urgency beats grace. */
+.phase-urgent { transition: opacity 150ms var(--ease-out); }
+/* Items rising into a list (follow-up questions; stagger set inline). */
+.rise-in { transition: opacity 300ms var(--ease-out), transform 300ms var(--ease-out); }
+/* A Red Flag arriving in the guidance column: settles down into place, then its status colour eases. */
+.flag-in { transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), background-color 200ms ease, color 200ms ease; }
+/* Sign-off confirm panel grows from the button that asked for it. */
+.panel-swap { transform-origin: top center; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+/* Sample menu grows from its trigger (top right). */
+.menu-in { transform-origin: top right; transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+/* PIN dialog: a modal, so it stays centred. */
+.backdrop-in { transition: opacity 200ms var(--ease-out); }
+.modal-in { transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out); }
+
+@starting-style {
+  .toast { opacity: 0; transform: translateY(6px); }
+  .phase-enter { opacity: 0; transform: translateY(8px); }
+  .phase-urgent { opacity: 0; }
+  .rise-in { opacity: 0; transform: translateY(8px); }
+  .flag-in { opacity: 0; transform: translateY(-4px); }
+  .panel-swap { opacity: 0; transform: scale(0.98); }
+  .menu-in { opacity: 0; transform: scale(0.96); }
+  .backdrop-in { opacity: 0; }
+  .modal-in { opacity: 0; transform: scale(0.96); }
+}
+
+/* Reduced motion: keep the fades that explain a change, drop the movement. */
+@media (prefers-reduced-motion: reduce) {
+  .press:active:not(:disabled),
+  .toast, .phase-enter, .rise-in, .flag-in, .panel-swap, .menu-in, .modal-in { transform: none !important; }
+}

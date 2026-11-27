@@ -44,7 +44,8 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
   const router = useRouter();
   const [text, setText] = useState("");
   const [pending, setPending] = useState<null | "structuring" | "reviewing">(null);
-  const [toast, setToast] = useState<Toast | null>(null);
+  const [toast, setToastState] = useState<(Toast & { id: number; leaving?: boolean }) | null>(null);
+  const setToast = (t: Toast | null) => setToastState(t ? { ...t, id: Date.now() + Math.random() } : null);
   const [confirming, setConfirming] = useState(false);
   const [showSamples, setShowSamples] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -56,9 +57,14 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
   const guidedOn = !signed && !!c.guided?.on;
   const currentField = guidedOn ? (c.guided?.current ?? null) : null;
 
+  // Toast: fade out (120ms) before unmounting, so it leaves the way it came instead of vanishing.
   useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.kind === "error" ? 9000 : 6000);
+    if (!toast || toast.leaving) return;
+    const id = toast.id;
+    const t = setTimeout(() => {
+      setToastState((cur) => (cur?.id === id ? { ...cur, leaving: true } : cur));
+      setTimeout(() => setToastState((cur) => (cur?.id === id ? null : cur)), 120);
+    }, toast.kind === "error" ? 9000 : 6000);
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -249,7 +255,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
         <div className="flex shrink-0 items-center gap-4">
         {!signed && !c.narration && c.dictations.length === 0 && (
           <button
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm transition-colors duration-150 hover:bg-raised"
+            className="press inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm hover:bg-raised"
             title="Let the Patient tell their story on this device before you start. Your PIN brings you back."
             onClick={() => {
               // The Patient's narration is never Clinician time: the gap after handing over does not count.
@@ -301,7 +307,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
                   <ChevronDown size={16} strokeWidth={1.5} aria-hidden />
                 </button>
                 {showSamples && (
-                  <ul className="absolute right-0 z-10 mt-1 w-72 overflow-hidden rounded-xl border border-line bg-card p-1 text-sm shadow-[0_8px_24px_rgba(0,0,0,0.06)]">
+                  <ul className="menu-in absolute right-0 z-10 mt-1 w-72 overflow-hidden rounded-xl border border-line bg-card p-1 text-sm shadow-[0_8px_24px_rgba(0,0,0,0.06)]">
                     {SAMPLE_DICTATIONS.map((s) => (
                       <li key={s.title}>
                         <button
@@ -440,8 +446,10 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
 
       {toast && (
         <div
+          key={toast.id}
           role="status"
-          className={`no-print enter fixed bottom-6 left-1/2 max-w-[640px] -translate-x-1/2 rounded-lg px-4 py-2.5 text-sm shadow-[0_8px_24px_rgba(0,0,0,0.12)] ${
+          data-leaving={toast.leaving || undefined}
+          className={`no-print toast fixed bottom-6 left-1/2 max-w-[640px] -translate-x-1/2 rounded-lg px-4 py-2.5 text-sm shadow-[0_8px_24px_rgba(0,0,0,0.12)] ${
             toast.kind === "error" ? "bg-danger text-white" : toast.kind === "success" ? "bg-ink text-white" : "border border-line bg-card text-ink"
           }`}
         >
@@ -606,7 +614,7 @@ function StatusText({ signed }: { signed: boolean }) {
 function IconButton({ icon: Icon, label, onClick }: { icon: typeof Copy; label: string; onClick: () => void }) {
   return (
     <button
-      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
+      className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] text-ink-2 hover:bg-raised hover:text-ink"
       onClick={onClick}
     >
       <Icon size={16} strokeWidth={1.5} aria-hidden />
@@ -818,7 +826,7 @@ function RedFlagsPanel({ flags, locked, onDismiss }: { flags: RedFlag[]; locked:
       </h2>
       <ul className="space-y-3">
         {flags.map((f) => (
-          <li key={f.key} className={`rounded-lg p-3 text-sm ${f.status === "open" ? "bg-danger-soft" : "bg-raised"}`}>
+          <li key={f.key} className={`flag-in rounded-lg p-3 text-sm ${f.status === "open" ? "bg-danger-soft" : "bg-raised"}`}>
             <div className="flex items-start justify-between gap-3">
               <span className={`font-medium ${f.status === "open" ? "text-ink" : "text-ink-2"}`}>{f.title}</span>
               <FlagStatus status={f.status} />
