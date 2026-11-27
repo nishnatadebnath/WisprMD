@@ -19,8 +19,17 @@ export function AppHeader() {
             Wispr<span className="text-teal-600">MD</span>
           </span>
         </Link>
-        {state &&
-          (editing ? (
+        {state && (
+          <div className="flex items-center gap-5">
+            <Link href="/memory" className="text-sm text-slate-600 hover:text-slate-900">
+              Memory
+              {state.memory.learnedCues.length + state.memory.lockedTerms.length > 0 && (
+                <span className="ml-1 rounded-full bg-teal-100 px-1.5 text-xs text-teal-800">
+                  {state.memory.learnedCues.length + state.memory.lockedTerms.length}
+                </span>
+              )}
+            </Link>
+            {editing ? (
             <form
               className="flex items-center gap-2 text-sm"
               onSubmit={(e) => {
@@ -45,7 +54,9 @@ export function AppHeader() {
             >
               {state.clinician.name} · <span className="text-slate-400">{state.clinician.role}</span>
             </button>
-          ))}
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

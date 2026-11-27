@@ -4,30 +4,40 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
-  applyDictationResult,
+  applyLeftoverResult,
+  applyParsed,
+  applyReview,
   dismissGap,
   dismissRedFlag,
+  editField,
+  needsReview,
   openGaps,
   signOff,
   signOffBlocker,
   type Consultation,
-  type DictationResult,
+  type FieldSource,
   type Gap,
+  type LeftoverResult,
   type RedFlag,
+  type ReviewResult,
 } from "@/domain/consultation";
+import { learnFromLeftover } from "@/domain/memory";
+import { parseDictation } from "@/domain/parser";
 import { SAMPLE_DICTATIONS } from "@/domain/samples";
 import { FIELD_LABELS, SECTIONS, soapNoteAsText, type FieldPath, type SectionKey } from "@/domain/soap";
 import { bestMatch, parseVoiceCommand } from "@/domain/voiceCommands";
-import { deleteConsultation, getConsultation, saveConsultation, type State } from "@/lib/store";
+import { deleteConsultation, getConsultation, getState, saveConsultation, setMemory, type State } from "@/lib/store";
 
 /** Saying (or typing) one of these at the end of a Dictation submits it. */
 const SUBMIT_TRIGGER = /[\s,.]*\b(generate( the)?( soap)? note|submit( the)? note)[\s.!]*$/i;
 
+type Toast = { kind: "info" | "error" | "success"; message: string };
+
 export function Workspace({ state, consultation: c }: { state: State; consultation: Consultation }) {
   const router = useRouter();
   const [text, setText] = useState("");
-  const [pending, setPending] = useState(false);
-  const [toast, setToast] = useState<{ kind: "info" | "error" | "success"; message: string } | null>(null);
+  const [pending, setPending] = useState<null | "structuring" | "reviewing">(null);
+  const [toast, setToast] = useState<Toast | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [showSamples, setShowSamples] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -39,19 +49,48 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.kind === "error" ? 9000 : 5000);
+    const t = setTimeout(() => setToast(null), toast.kind === "error" ? 9000 : 6000);
     return () => clearTimeout(t);
   }, [toast]);
 
+  /** Always act on the stored Consultation: it may have changed while an AI call was in flight. */
+  const latest = () => getConsultation(c.id) ?? c;
+
   function doSignOff() {
     try {
-      saveConsultation(signOff(c, state.clinician, new Date().toISOString()));
+      saveConsultation(signOff(latest(), state.clinician, new Date().toISOString()));
       setConfirming(false);
       setToast({ kind: "success", message: `Signed by ${state.clinician.name}.` });
     } catch (e) {
       setConfirming(false);
       setToast({ kind: "error", message: (e as Error).message });
     }
+  }
+
+  /** "Sign the note": Review first if the note changed since the last Review, then ask for confirmation. */
+  async function requestSignOff() {
+    let current = latest();
+    // A changed note is Reviewed first: only the Review can mark a Red Flag as addressed by the new plan.
+    const early = signOffBlocker(current);
+    const reviewCanHelp = needsReview(current) && current.status !== "signed" && current.dictations.length > 0;
+    if (early && !reviewCanHelp) return setToast({ kind: "error", message: early });
+    if (needsReview(current)) {
+      setPending("reviewing");
+      try {
+        const sent = current.note;
+        const result = (await postJson("/api/review", { note: sent, ...knownItems(current, getState()) })) as ReviewResult;
+        current = applyReview(latest(), sent, result);
+        saveConsultation(current);
+      } catch (e) {
+        return setToast({ kind: "error", message: `Review failed: ${(e as Error).message}` });
+      } finally {
+        setPending(null);
+      }
+    }
+    const after = signOffBlocker(current);
+    if (after) return setToast({ kind: "error", message: `Review done. ${after}` });
+    if (needsReview(current)) return setToast({ kind: "info", message: "The note changed during the Review. Say “sign the note” again." });
+    setConfirming(true);
   }
 
   async function submit(raw: string) {
@@ -63,9 +102,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
       switch (command.type) {
         case "sign":
           setText("");
-          if (blocker) setToast({ kind: "error", message: blocker });
-          else setConfirming(true);
-          return;
+          return void requestSignOff();
         case "confirm":
           setText("");
           if (confirming) doSignOff();
@@ -80,7 +117,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           const gap = signed ? null : bestMatch(command.target, gaps, gapText);
           if (!gap) break;
           setText("");
-          saveConsultation(dismissGap(c, gap.key));
+          saveConsultation(dismissGap(latest(), gap.key));
           return setToast({ kind: "info", message: `Skipped: ${gap.question}` });
         }
         case "dismissFlag": {
@@ -88,37 +125,53 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           const flag = bestMatch(command.target, open, (f) => `${f.title} ${f.key.replace(/-/g, " ")} ${f.reason}`);
           if (!flag) break;
           setText("");
-          saveConsultation(dismissRedFlag(c, flag.key));
+          saveConsultation(dismissRedFlag(latest(), flag.key));
           return setToast({ kind: "info", message: `Red Flag dismissed: ${flag.title}` });
         }
       }
     }
 
     if (signed) return setToast({ kind: "error", message: "This SOAP Note is Signed and locked." });
-
-    setPending(true);
     setConfirming(false);
+
+    // 1. The local parser: no AI call.
+    const before = latest();
+    const parsed = parseDictation(input, before.note, getState().memory.learnedCues);
+    const afterParse = applyParsed(before, input, parsed);
+    saveConsultation(afterParse);
+    setText("");
+    const placedHere = new Set(parsed.placements.map((p) => p.path)).size;
+    if (!parsed.leftover) {
+      return setToast({ kind: "success", message: `Placed ${placedHere} ${placedHere === 1 ? "field" : "fields"} from your words · no AI call` });
+    }
+
+    // 2. Only the Leftover goes to the AI.
+    setPending("structuring");
     try {
-      const res = await fetch("/api/dictate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ note: (getConsultation(c.id) ?? c).note, dictation: input }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Something went wrong.");
-      // Re-read: the Clinician may have skipped a Gap or dismissed a Red Flag while we waited.
-      const latest = getConsultation(c.id) ?? c;
-      const next = applyDictationResult(latest, input, body as DictationResult);
+      const result = (await postJson("/api/dictate", {
+        note: afterParse.note,
+        leftover: parsed.leftover,
+        ...knownItems(afterParse, getState()),
+      })) as LeftoverResult;
+      const mem = getState().memory;
+      const next = applyLeftoverResult(latest(), before.note, result, mem.lockedTerms);
       saveConsultation(next);
-      setText("");
-      const n = next.lastChanged.length;
-      const label =
-        next.lastIntent === "correction" ? "Correction applied" : next.lastIntent === "mixed" ? "Added and corrected" : "Added";
-      setToast({ kind: "success", message: `${label} · ${n} ${n === 1 ? "field" : "fields"} updated` });
+      const { memory, learned } = learnFromLeftover(mem, parsed.leftover, result, new Date().toISOString());
+      if (learned.cues.length || learned.terms.length) setMemory(memory);
+      const parts = [
+        placedHere ? `${placedHere} placed from your words` : "",
+        "AI placed the rest",
+        learned.cues.length ? `learned ${learned.cues.map((q) => `“${q.phrase}”`).join(", ")}` : "",
+        learned.terms.length ? `locked ${learned.terms.length} term${learned.terms.length === 1 ? "" : "s"}` : "",
+        next.keptWording.length ? "kept your wording" : "",
+      ].filter(Boolean);
+      setToast({ kind: "success", message: parts.join(" · ") });
     } catch (e) {
-      setToast({ kind: "error", message: (e as Error).message });
+      // The parsed part is kept; put the Leftover back so the Clinician can retry it.
+      setText(parsed.leftover);
+      setToast({ kind: "error", message: `${placedHere ? `${placedHere} fields placed, but the` : "The"} AI couldn't place the rest: ${(e as Error).message}` });
     } finally {
-      setPending(false);
+      setPending(null);
       inputRef.current?.focus();
     }
   }
@@ -198,7 +251,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
               ref={inputRef}
               autoFocus
               value={text}
-              disabled={pending || signed}
+              disabled={!!pending || signed}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -222,10 +275,10 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
               </p>
               <button
                 onClick={() => void submit(text)}
-                disabled={pending || !text.trim()}
+                disabled={!!pending || !text.trim()}
                 className="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-40"
               >
-                {pending ? "Structuring…" : c.dictations.length ? "Update note" : "Generate note"}
+                {pending === "structuring" ? "Structuring…" : pending === "reviewing" ? "Reviewing…" : c.dictations.length ? "Update note" : "Generate note"}
               </button>
             </div>
           </div>
@@ -245,7 +298,11 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
         </section>
 
         {/* ---- SOAP Note: the "after" ---- */}
-        <SoapNoteView c={c} pending={pending} onEdit={(next) => saveConsultation(next)} />
+        <SoapNoteView
+          c={c}
+          pending={pending}
+          onEdit={(path, value) => saveConsultation(editField(latest(), path, value))}
+        />
 
         {/* ---- Guidance ---- */}
         <aside className="no-print flex flex-col gap-4">
@@ -253,17 +310,18 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             c={c}
             blocker={blocker}
             confirming={confirming}
-            onStart={() => setConfirming(true)}
+            onStart={() => void requestSignOff()}
+            reviewing={pending === "reviewing"}
             onCancel={() => setConfirming(false)}
             onConfirm={doSignOff}
             clinicianName={state.clinician.name}
           />
-          <RedFlagsPanel flags={c.redFlags} locked={signed} onDismiss={(k) => saveConsultation(dismissRedFlag(c, k))} />
+          <RedFlagsPanel flags={c.redFlags} locked={signed} onDismiss={(k) => saveConsultation(dismissRedFlag(latest(), k))} />
           <GapsPanel
             gaps={gaps}
             locked={signed}
             hasDictation={c.dictations.length > 0}
-            onSkip={(k) => saveConsultation(dismissGap(c, k))}
+            onSkip={(k) => saveConsultation(dismissGap(latest(), k))}
           />
         </aside>
       </div>
@@ -282,12 +340,36 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
   );
 }
 
+/** What the AI should already know, so Red Flag and Gap keys stay stable and Locked Terms are respected. */
+function knownItems(c: Consultation, s: State) {
+  return {
+    redFlags: c.redFlags.map(({ key, title }) => ({ key, title })),
+    gaps: c.aiGaps.map(({ key, question }) => ({ key: key.replace(/^ai:/, ""), question })),
+    lockedTerms: s.memory.lockedTerms.map((t) => t.term),
+  };
+}
+
+async function postJson(url: string, body: unknown): Promise<unknown> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error ?? "Something went wrong.");
+  return json;
+}
+
 function gapText(g: Gap): string {
   const field = g.key.startsWith("field:") ? FIELD_LABELS[g.key.slice(6)] ?? "" : "";
   return `${g.question} ${field} ${g.key.replace(/[:.\-]/g, " ")}`;
 }
 
-function SoapNoteView({ c, pending, onEdit }: { c: Consultation; pending: boolean; onEdit: (c: Consultation) => void }) {
+function SoapNoteView({
+  c,
+  pending,
+  onEdit,
+}: {
+  c: Consultation;
+  pending: null | "structuring" | "reviewing";
+  onEdit: (path: FieldPath, value: string) => void;
+}) {
   const signed = c.status === "signed";
   const [copied, setCopied] = useState(false);
   const empty = c.dictations.length === 0;
@@ -297,6 +379,9 @@ function SoapNoteView({ c, pending, onEdit }: { c: Consultation; pending: boolea
       <div className="flex items-center justify-between mb-4">
         <h2 className="font-semibold text-lg">
           SOAP Note{" "}
+          <span className="no-print ml-1 align-middle text-xs font-normal text-slate-500" title="AI calls in this Consultation">
+            · {c.aiCalls} AI {c.aiCalls === 1 ? "call" : "calls"}
+          </span>
           <span
             className={`ml-2 align-middle rounded px-2 py-0.5 text-xs font-medium ${
               signed ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
@@ -332,7 +417,7 @@ function SoapNoteView({ c, pending, onEdit }: { c: Consultation; pending: boolea
         <div className="no-print absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/70 backdrop-blur-[1px]">
           <div className="flex items-center gap-3 text-teal-700 font-medium">
             <span className="h-5 w-5 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />
-            Structuring your Dictation…
+            {pending === "reviewing" ? "Reviewing the note before Sign-off…" : "AI is placing the Leftover…"}
           </div>
         </div>
       )}
@@ -377,7 +462,7 @@ function SectionBlock({
   section: { key: SectionKey; title: string; letter?: string };
   c: Consultation;
   locked: boolean;
-  onEdit: (c: Consultation) => void;
+  onEdit: (path: FieldPath, value: string) => void;
 }) {
   const fields = Object.entries(c.note[section.key]) as [string, string][];
   return (
@@ -392,22 +477,28 @@ function SectionBlock({
         {fields.map(([field, value]) => {
           const path = `${section.key}.${field}` as FieldPath;
           const changed = c.lastChanged.includes(path);
+          const kept = c.keptWording.includes(path);
+          const source = value ? c.fieldSources[path] : undefined;
           return (
             <div
-              key={`${path}:${c.dictations.length}`}
+              key={`${path}:${value}`}
               className={`rounded-lg px-2 py-1 ${changed ? "changed-field" : ""} ${section.key === "patient" ? "" : "grid grid-cols-[10rem_1fr] gap-2"}`}
             >
               <dt className="text-xs text-slate-500 pt-1">
                 {FIELD_LABELS[path]}
                 {changed && <span className="no-print ml-1 text-[10px] font-semibold text-amber-700">UPDATED</span>}
+                {source && <SourceBadge source={source} />}
+                {kept && (
+                  <span className="no-print block text-[10px] text-teal-700" title="The AI tried to reword a Locked Term here">
+                    kept your wording
+                  </span>
+                )}
               </dt>
               <dd>
                 <EditableField
                   value={value}
                   locked={locked}
-                  onSave={(v) =>
-                    onEdit({ ...c, note: { ...c.note, [section.key]: { ...c.note[section.key], [field]: v } } })
-                  }
+                  onSave={(v) => onEdit(path, v)}
                 />
               </dd>
             </div>
@@ -416,6 +507,17 @@ function SectionBlock({
       </dl>
     </div>
   );
+}
+
+function SourceBadge({ source }: { source: FieldSource }) {
+  const style =
+    source === "parsed"
+      ? "bg-teal-50 text-teal-700 border-teal-200"
+      : source === "ai"
+        ? "bg-violet-50 text-violet-700 border-violet-200"
+        : "bg-slate-50 text-slate-500 border-slate-200";
+  const label = source === "parsed" ? "your words" : source === "ai" ? "AI" : "typed";
+  return <span className={`no-print ml-1 rounded border px-1 text-[9px] font-medium uppercase tracking-wide ${style}`}>{label}</span>;
 }
 
 function EditableField({ value, locked, onSave }: { value: string; locked: boolean; onSave: (v: string) => void }) {
@@ -441,6 +543,7 @@ function SignOffPanel(props: {
   confirming: boolean;
   clinicianName: string;
   onStart: () => void;
+  reviewing: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -476,12 +579,19 @@ function SignOffPanel(props: {
     <div className="rounded-2xl border border-slate-200 bg-white p-4">
       <button
         onClick={props.onStart}
-        disabled={!!blocker}
+        disabled={!!blocker && !needsReview(c)}
         className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:bg-slate-300"
       >
-        Sign off
+        {props.reviewing ? "Reviewing…" : "Sign off"}
       </button>
-      <p className="mt-2 text-xs text-slate-500">{blocker ?? "Or say “sign the note”."}</p>
+      <p className="mt-2 text-xs text-slate-500">
+        {blocker && needsReview(c) && c.dictations.length > 0
+          ? `${blocker} Once your plan deals with it, sign again: the Review re-checks.`
+          : (blocker ??
+            (needsReview(c)
+              ? "A quick AI Review checks for Red Flags first. Or say “sign the note”."
+              : "Reviewed. Or say “sign the note”."))}
+      </p>
     </div>
   );
 }

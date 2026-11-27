@@ -2,12 +2,15 @@
 
 import { useSyncExternalStore } from "react";
 import { newConsultation, type Case, type Clinician, type Consultation, type Patient } from "@/domain/consultation";
+import { emptyMemory, type Memory } from "@/domain/memory";
 import type { SoapNote } from "@/domain/soap";
 
 /** All WisprMD data lives in this browser only (synthetic data, single Clinician). */
 export type State = {
-  version: 1;
+  version: 2;
   clinician: Clinician;
+  /** The Clinician's Learned Cues and Locked Terms, shared across every Consultation. */
+  memory: Memory;
   patients: Patient[];
   cases: Case[];
   consultations: Consultation[];
@@ -22,8 +25,13 @@ function load(): State {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as State;
-      if (parsed.version === 1) return (cache = parsed);
+      const parsed = JSON.parse(raw) as State | V1State;
+      if (parsed.version === 2) return (cache = parsed);
+      if (parsed.version === 1) {
+        cache = migrateV1(parsed);
+        localStorage.setItem(KEY, JSON.stringify(cache));
+        return cache;
+      }
     }
   } catch {
     // Corrupt storage: fall back to seed data.
@@ -62,6 +70,11 @@ export function useStore(): State | null {
     load,
     () => null,
   );
+}
+
+/** The current state, read outside React (e.g. after an await). */
+export function getState(): State {
+  return load();
 }
 
 export function getConsultation(consultationId: string): Consultation | undefined {
@@ -123,6 +136,20 @@ function withDemographics(p: Patient, note: SoapNote): Patient {
   };
 }
 
+// ---------- Memory: only ever added to by the app; only the Clinician removes entries ----------
+
+export function setMemory(memory: Memory) {
+  update((s) => ({ ...s, memory }));
+}
+
+export function removeLearnedCue(phrase: string) {
+  update((s) => ({ ...s, memory: { ...s.memory, learnedCues: s.memory.learnedCues.filter((c) => c.phrase !== phrase) } }));
+}
+
+export function removeLockedTerm(term: string) {
+  update((s) => ({ ...s, memory: { ...s.memory, lockedTerms: s.memory.lockedTerms.filter((t) => t.term !== term) } }));
+}
+
 export function setClinician(clinician: Clinician) {
   update((s) => ({ ...s, clinician }));
 }
@@ -141,6 +168,28 @@ export function deleteConsultation(consultationId: string) {
     const patients = patientEmpty && createdHere ? s.patients.filter((p) => p.id !== c.patientId) : s.patients;
     return { ...s, consultations, cases, patients };
   });
+}
+
+// ---------- Migration ----------
+
+type V1State = Omit<State, "version" | "memory" | "consultations"> & {
+  version: 1;
+  consultations: (Omit<Consultation, "fieldSources" | "keptWording" | "aiCalls" | "reviewedNote"> & Partial<Consultation>)[];
+};
+
+function migrateV1(old: V1State): State {
+  return {
+    ...old,
+    version: 2,
+    memory: emptyMemory(),
+    consultations: old.consultations.map((c) => ({
+      ...c,
+      fieldSources: c.fieldSources ?? {},
+      keptWording: c.keptWording ?? [],
+      aiCalls: c.aiCalls ?? c.dictations.length,
+      reviewedNote: c.reviewedNote ?? null,
+    })),
+  };
 }
 
 // ---------- Seed (synthetic) ----------
@@ -207,8 +256,9 @@ function seed(): State {
   };
 
   return {
-    version: 1,
+    version: 2,
     clinician,
+    memory: emptyMemory(),
     patients: [meera, vikram, anita],
     cases: [bpCase, asthmaCase],
     consultations: [bp, asthma],

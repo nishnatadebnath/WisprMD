@@ -67,6 +67,9 @@ export const FIELD_LABELS: Record<string, string> = {
   "plan.plan": "Plan",
 };
 
+/** Every field address, in display order. */
+export const FIELD_PATHS = Object.keys(FIELD_LABELS) as FieldPath[];
+
 export function emptySoapNote(): SoapNote {
   return {
     patient: { name: "", age: "", sex: "" },

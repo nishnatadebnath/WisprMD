@@ -7,35 +7,37 @@ Speak naturally (with [Wispr Flow](https://wisprflow.ai)) and get a structured *
 
 ## What it does
 
-- **Dictate, then generate.** Talk through the Consultation in any mix of languages (e.g. Hindi/English). End with “generate note” or press ⌘/Ctrl + Enter. The raw Dictation and the structured SOAP Note sit side by side.
-- **Voice Corrections.** Keep talking (“actually the onset was two hours ago”) and only the affected fields change, highlighted.
-- **Gaps.** A baseline checklist plus complaint-specific follow-up questions. They close as you dictate; say “skip allergies” to dismiss one.
-- **Red Flags.** Dangerous combinations of findings. Each must be addressed in the plan or dismissed (“dismiss chest pain flag”) before Sign-off.
-- **Sign-off.** Say “sign the note”, then “confirm”. The SOAP Note is stamped and locked.
+- **Parser first, AI only when needed.** Speak in sections (“chief complaint…”, “HPI…”, “allergies…”, “plan…”) and your words go straight into those fields, verbatim, with **no AI call**. Vitals (“BP 150 over 95, pulse 104”) and patient details (“Rajesh Menon, 52 year old male”) are recognised too. Only the **Leftover**, the part nothing could place, goes to Gemini.
+- **It learns how you talk.** Each AI call reports the lead-in phrases you used (“presenting with”, “on auscultation of”). They become **Learned Cues**, so next time they're parsed locally. Your clinical words (“crepitus”, “amlodipine 5 mg”) become **Locked Terms** that the AI may never reword. See and remove them on the **Memory** page; the app never changes them on its own.
+- **Voice Corrections.** “Change allergies to sulfa drugs” replaces a field locally; other corrections (“actually it was two weeks ago”) go to the AI.
+- **Review before Sign-off.** Saying “sign the note” runs one AI Review for Red Flags and Gaps. It re-runs only if the note changed. Each Red Flag must be addressed in the plan or dismissed (“dismiss chest pain flag”), then “confirm” signs and locks the note.
+- Every field shows where it came from (**your words**, **AI** or **typed**), and the note shows how many AI calls the Consultation used.
 - **Copy as text** and **Print / PDF**.
 
-One Claude call per Dictation returns the updated note, Gaps and Red Flags together. Voice commands are matched locally at no cost. The AI never writes the Assessment or Plan itself (see `docs/adr/0002-...`).
+The AI never writes the Assessment or Plan itself (`docs/adr/0002-...`). Why the parser comes first: `docs/adr/0003-...`.
 
-Wispr Flow is the only voice input: the app has no microphone of its own (see `docs/adr/0001-...`). Without Flow, type or use **Load sample**.
+Wispr Flow is the only voice input: the app has no microphone of its own (`docs/adr/0001-...`). Without Flow, type or use **Load sample**. Try the samples in order: fully cued (0 AI calls), mixed (learns cues), Hindi/English narrative.
 
 ## Run it
 
 ```bash
 npm install
-cp .env.example .env.local   # then add your ANTHROPIC_API_KEY
+cp .env.example .env.local   # then add your GEMINI_API_KEY
 npm run dev
 ```
 
 Open http://localhost:3000. Data is kept in your browser (localStorage); **Reset demo data** restores the synthetic patients.
 
-Deploying to Vercel: import the repo and set `ANTHROPIC_API_KEY` as an environment variable.
+Deploying to Vercel: import the repo and set `GEMINI_API_KEY` as an environment variable (optionally `GEMINI_MODEL`).
 
 ## Project map
 
 - `GLOSSARY.md`: the domain language (Clinician, Case, Consultation, SOAP Note, Gap, Red Flag, Sign-off…)
 - `docs/adr/`: architectural decisions
-- `src/domain/`: SOAP Note shape, Consultation rules (Gaps, Red Flags, Sign-off), voice commands, samples
-- `src/server/structureDictation.ts`: the single Claude call
-- `src/app/api/dictate/route.ts`: the API route
+- `src/domain/`: SOAP Note shape, Consultation rules (Gaps, Red Flags, Review, Sign-off), voice commands, samples
+- `src/domain/parser.ts`: the local parser (Section Cues, vitals, demographics, corrections)
+- `src/domain/memory.ts`: Learned Cues, Locked Terms and the Locked Term guard
+- `src/server/ai.ts`: the two Gemini calls, Leftover and Review (default `gemini-3.5-flash-lite`; retries, then falls back to `gemini-4-hydrogen` when busy or slow)
+- `src/app/api/dictate/route.ts`, `src/app/api/review/route.ts`: the API routes
 - `src/lib/store.ts`: browser storage and seed data
 - `src/components/Workspace.tsx`: the Consultation workspace

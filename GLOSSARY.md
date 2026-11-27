@@ -48,8 +48,28 @@ Free, natural speech by the Clinician that is captured as text. It is the "befor
 _Avoid_: Transcript, recording, input
 
 **Voice Correction**:
-A spoken instruction that changes something already in the SOAP Note (e.g. "onset was two weeks ago, not three days").
+A spoken instruction that changes something already in the SOAP Note (e.g. "onset was two weeks ago, not three days", or "change allergies to sulfa drugs").
 _Avoid_: Edit command, amendment
+
+**Section Cue**:
+A spoken word or phrase that announces which field the following words belong to (e.g. "chief complaint", "HPI", "allergies"). Words under a Section Cue go into that field exactly as spoken, and new words are added to what is already there.
+_Avoid_: Keyword, tag, trigger
+
+**Learned Cue**:
+A Section Cue the app picked up from the Clinician's own way of speaking (e.g. "presenting with" → Chief complaint), so that it is recognised without the AI next time. Once learned it never changes on its own; only the Clinician can remove it.
+_Avoid_: Custom keyword, alias
+
+**Locked Term**:
+A specific clinical word the Clinician used (a symptom, finding, drug or diagnosis, e.g. "dyspnoea") that must appear exactly as spoken and is never reworded by the AI. Once locked it never changes on its own; only the Clinician can remove it.
+_Avoid_: Keyword, protected word
+
+**Leftover**:
+The part of a Dictation that sits under no Section Cue and matches no known pattern, so it cannot be placed without the AI.
+_Avoid_: Unparsed text, remainder
+
+**Review**:
+The single AI check of the whole SOAP Note before Sign-off, which raises Red Flags and complaint-specific Gaps.
+_Avoid_: Validation, audit, final check
 
 ## Guidance
 
