@@ -67,6 +67,29 @@ export const FIELD_LABELS: Record<string, string> = {
   "plan.plan": "Plan",
 };
 
+/**
+ * One short question per field: used as the Guided Session prompt and as the baseline Gap,
+ * so the Clinician sees one wording everywhere.
+ */
+export const FIELD_QUESTIONS: Record<string, string> = {
+  "patient.name": "What is the patient's name?",
+  "patient.age": "How old are they?",
+  "patient.sex": "Male or female?",
+  "subjective.chiefComplaint": "What brings them in?",
+  "subjective.historyOfPresentIllness": "How did it start and progress?",
+  "subjective.pastMedicalHistory": "Any past medical history?",
+  "subjective.medications": "What medications are they taking?",
+  "subjective.allergies": "Any known allergies?",
+  "subjective.familyHistory": "Any family history?",
+  "subjective.socialHistory": "Smoking, alcohol, work, home?",
+  "subjective.reviewOfSystems": "Anything else on review of systems?",
+  "objective.vitals": "BP, pulse, temperature, sats?",
+  "objective.examination": "What did the examination show?",
+  "objective.investigations": "Any investigation results?",
+  "assessment.impression": "What is your assessment?",
+  "plan.plan": "What is the plan?",
+};
+
 /** Every field address, in display order. */
 export const FIELD_PATHS = Object.keys(FIELD_LABELS) as FieldPath[];
 

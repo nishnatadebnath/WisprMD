@@ -63,6 +63,22 @@ _Avoid_: Custom keyword, alias
 A specific clinical word the Clinician used (a symptom, finding, drug or diagnosis, e.g. "dyspnoea") that must appear exactly as spoken and is never reworded by the AI. Once locked it never changes on its own; only the Clinician can remove it.
 _Avoid_: Keyword, protected word
 
+**Guided Session** _(experimental)_:
+A way of taking a Consultation, switched on by the Clinician, where the app prompts for one field at a time along the Guided Path and moves the Current Field on each time a phrase is spoken. The other way is free Dictation.
+_Avoid_: Guided mode, wizard, form mode
+
+**Guided Path**:
+The fixed order of fields a Guided Session walks through: Name, Age, Sex, Chief complaint, History of present illness, Medications, Allergies, Vitals, Examination, Assessment, Plan. Other fields are reached only by a Jump.
+_Avoid_: Flow, sequence, steps
+
+**Current Field**:
+The one field a Guided Session is waiting to fill, shown highlighted with its prompt. A phrase that is not a Jump or a command goes into it.
+_Avoid_: Cursor, focus, active field
+
+**Jump**:
+Moving the Current Field by saying a Section Cue on its own (e.g. "Allergies."). A phrase with anything beyond the Section Cue is content, not a Jump.
+_Avoid_: Navigate, go to, switch
+
 **Leftover**:
 The part of a Dictation that sits under no Section Cue and matches no known pattern, so it cannot be placed without the AI.
 _Avoid_: Unparsed text, remainder

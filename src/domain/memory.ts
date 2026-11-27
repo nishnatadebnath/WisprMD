@@ -12,7 +12,7 @@ export type Memory = { learnedCues: LearnedCue[]; lockedTerms: LockedTerm[] };
 export const emptyMemory = (): Memory => ({ learnedCues: [], lockedTerms: [] });
 
 const CUE_STOP = new Set(
-  "he she it they the a an and or is was are were has had have with of in on at to for this that patient also then so okay".split(" "),
+  "he she it they the a an and or is was are were has had have with of in on at to for this that patient also then so okay है हैं का की के और यह ये कि में मे तो इसका इसको इसे".split(" "),
 );
 
 /** Fields a Learned Cue may point to. Patient details are found by patterns, never by learned phrases. */
@@ -59,7 +59,7 @@ export function learnFromLeftover(
 
 export function containsTerm(text: string, term: string): boolean {
   const esc = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
-  return new RegExp(`(?<![\\p{L}\\p{N}])${esc}(?![\\p{L}\\p{N}])`, "iu").test(text);
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${esc}(?![\\p{L}\\p{M}\\p{N}])`, "iu").test(text);
 }
 
 /**
@@ -86,7 +86,7 @@ export function guardLockedTerms(before: SoapNote, after: SoapNote, terms: Locke
 }
 
 function overlap(sentence: string, reference: string): number {
-  const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length > 2);
+  const words = (s: string) => (s.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => w.length > 2);
   const ws = words(sentence);
   if (ws.length === 0) return 1;
   const ref = new Set(words(reference));

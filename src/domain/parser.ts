@@ -16,13 +16,29 @@ export type ParseResult = { note: SoapNote; placements: Placement[]; leftover: s
 
 type Cue = { phrase: string; field: FieldPath; anywhere?: boolean };
 
+/**
+ * Single English words that are common loanwords in Hinglish ("exam", "plan", "age"…) only count
+ * at a clause start. These, multi-word cues and Hindi cues may also follow a Hindi word directly.
+ */
+const SAFE_AFTER_HINDI = new Set(["allergies", "allergy", "medications", "medication", "vitals", "diagnosis", "impression", "investigations", "hpi"]);
+const afterHindiAllowed = (phrase: string) => /\s/.test(phrase) || /[^\x00-\x7F]/.test(phrase) || SAFE_AFTER_HINDI.has(phrase);
+
 /** Fields that hold one short statement: their content ends at the end of the sentence. */
 const SHORT_FIELDS = new Set<FieldPath>(["subjective.chiefComplaint", "subjective.allergies", "patient.age", "patient.sex"]);
 
 const BUILT_IN: Record<string, string[]> = {
   "patient.age": ["age"],
   "patient.sex": ["sex", "gender"],
-  "subjective.chiefComplaint": ["chief complaint", "chief complaints", "presenting complaint", "complaining of", "complains of", "c/o"],
+  "subjective.chiefComplaint": [
+    "chief complaint",
+    "chief complaints",
+    "presenting complaint",
+    "complaining of",
+    "complains of",
+    "c/o",
+    "मुख्य शिकायत",
+    "शिकायत",
+  ],
   "subjective.historyOfPresentIllness": [
     "history of present illness",
     "history of presenting illness",
@@ -31,8 +47,8 @@ const BUILT_IN: Record<string, string[]> = {
     "hpi",
   ],
   "subjective.pastMedicalHistory": ["past medical history", "past history", "medical history", "pmh"],
-  "subjective.medications": ["medications", "medication", "current medications", "meds", "drug history"],
-  "subjective.allergies": ["allergies", "allergy", "allergic to", "drug allergies", "known allergies"],
+  "subjective.medications": ["medications", "medication", "current medications", "meds", "drug history", "दवाइयां", "दवाई", "दवा"],
+  "subjective.allergies": ["allergies", "allergy", "allergic to", "drug allergies", "known allergies", "एलर्जी"],
   "subjective.familyHistory": ["family history", "fhx"],
   "subjective.socialHistory": ["social history", "shx"],
   "subjective.reviewOfSystems": ["review of systems", "systemic review", "ros"],
@@ -57,9 +73,17 @@ export function isKnownCuePhrase(phrase: string, learned: LearnedCue[]): boolean
   return builtInCues().some((c) => c.phrase === p) || learned.some((c) => c.phrase === p);
 }
 
+/** Keeps letters in any script (Devanagari vowel signs included), so Hindi phrases survive. */
 export function normalisePhrase(phrase: string): string {
-  return phrase.toLowerCase().replace(/[^a-z0-9/' ]+/g, " ").replace(/\s+/g, " ").trim();
+  return phrase.toLowerCase().replace(/[^\p{L}\p{M}\p{N}/' ]+/gu, " ").replace(/\s+/g, " ").trim();
 }
+
+/** Devanagari letters and signs. */
+const DEVA = "\\u0900-\\u097F";
+/** A letter of any script, for word boundaries that work in Hindi too. */
+const WORD = "\\p{L}\\p{M}\\p{N}";
+/** Sentence and clause ends, including the Hindi full stop (danda). */
+const CLAUSE_END = ".,;:!?\\n\u0964";
 
 const FILLERS = "(?:okay|ok|so|and|um+|uh+|now|then|also|next|right)";
 const CORRECTION = "(change|correct|update|replace)";
@@ -70,11 +94,16 @@ type Hit = { start: number; contentStart: number; field: FieldPath; replace: boo
 function findCueHits(text: string, cues: Cue[]): Hit[] {
   const hits: Hit[] = [];
   for (const cue of cues) {
-    const body = `${esc(cue.phrase)}(?![a-z0-9])`;
+    const body = `${esc(cue.phrase)}(?![${WORD}])`;
+    // A cue counts at a clause start, or right after Hindi words: switching from Hindi to a
+    // section word (English or Hindi) mid-sentence is itself a strong signal.
     const lead = cue.anywhere
-      ? `(?:^|(?<![a-z0-9]))`
-      : `(?:^|(?<=[.,;:!?\\n]))\\s*(?:${FILLERS}\\s*,?\\s+)*`;
-    const re = new RegExp(`${lead}(?:${CORRECTION}\\s+(?:the\\s+)?)?(${body})(?:\\s*(?:to|as|with|is|are|was|were|of)(?![a-z0-9]))?\\s*[:\\-–]?\\s*`, "gi");
+      ? `(?:^|(?<![${WORD}]))`
+      : `(?:^|(?<=[${CLAUSE_END}])${afterHindiAllowed(cue.phrase) ? `|(?<=[${DEVA}]\\s+)` : ""})\\s*(?:${FILLERS}\\s*,?\\s+)*`;
+    const re = new RegExp(
+      `${lead}(?:${CORRECTION}\\s+(?:the\\s+)?)?(${body})(?:\\s*(?:to|as|with|is|are|was|were|of|में|मे)(?![${WORD}]))?\\s*[:\\-–]?\\s*`,
+      "giu",
+    );
     for (const m of text.matchAll(re)) {
       hits.push({ start: m.index!, contentStart: m.index! + m[0].length, field: cue.field, replace: Boolean(m[1]) });
     }
@@ -98,14 +127,17 @@ export function cleanSpoken(s: string): string {
     .replace(/^[\s,.;:\-–]+|[\s,;:\-–]+$/g, "")
     .replace(/\.$/, "")
     .replace(/^(?:(?:also|and|okay|ok|so|then|um+|uh+)\b[\s,.]*)+/i, "")
-    .replace(/\s+hai$/i, "")
+    // Hindi connectives at the edges: "यह है कि …", "… है और", "… hai"
+    .replace(/^(?:(?:यह|ये|है|कि|का|की|के|में|मे|तो|और)(?=\s|$)[\s,]*)+/u, "")
+    .replace(/(?:[\s,]+(?:है|हैं|और|तथा|hai|aur|and))+[\s।.]*$/iu, "")
+    .replace(/[\s।]+$/u, "")
     .trim();
   return t ? t[0].toUpperCase() + t.slice(1) : "";
 }
 
 /** Splits short-field content at the end of its first sentence; the rest returns to the stream. */
 function splitShort(content: string): [string, string] {
-  const m = content.match(/^(.*?[.!?])(\s+|$)([\s\S]*)$/);
+  const m = content.match(/^(.*?[.!?\u0964])(\s+|$)([\s\S]*)$/u);
   return m ? [m[1], m[3]] : [content, ""];
 }
 
@@ -123,6 +155,7 @@ const VITALS: { re: RegExp; fmt: (m: RegExpMatchArray) => string }[] = [
 const SEX: Record<string, string> = {
   male: "Male", man: "Male", boy: "Male", m: "Male", ladka: "Male", gentleman: "Male",
   female: "Female", woman: "Female", girl: "Female", f: "Female", ladki: "Female", lady: "Female",
+  पुरुष: "Male", आदमी: "Male", लड़का: "Male", महिला: "Female", औरत: "Female", लड़की: "Female",
 };
 
 type Extracted = { path: FieldPath; text: string };
@@ -141,13 +174,17 @@ function extractPatterns(text: string): { rest: string; found: Extracted[] } {
   take(/\b(?:[Pp]atient(?:'s)? name(?: is)?|[Tt]his is|[Pp]atient ka naam|[Nn]aam|[Nn]ame(?: is)?)\s+([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){0,3})(?:\s+hai\b)?/g, (m) =>
     found.push({ path: "patient.name", text: m[1] }),
   );
-  // A capitalised name opening a sentence, right before the age: "Anita Desai, 40 year old woman".
-  take(/(?:^|(?<=[.!?]\s))\s*([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,3}),\s*(?=\d{1,3}\s*[- ]?\s*(?:years?|yrs?|yo|y\/o|saal)\b)/g, (m) =>
+  // Hindi: "बंदे का नाम राकेश है", "मरीज़ का नाम राकेश कुमार है"
+  take(/नाम\s+([\u0900-\u097F]+(?:\s+(?!है)[\u0900-\u097F]+){0,2})\s+है/gu, (m) =>
     found.push({ path: "patient.name", text: m[1] }),
   );
-  // "52 year old male", "28 saal ki female", "a 45-year-old woman"
+  // A capitalised name opening a sentence, right before the age: "Anita Desai, 40 year old woman".
+  take(/(?:^|(?<=[.!?\u0964]\s))\s*([A-Z][a-zA-Z'-]+(?:\s+[A-Z][a-zA-Z'-]+){1,3}),\s*(?=\d{1,3}\s*[- ]?\s*(?:years?|yrs?|yo|y\/o|saal)\b)/g, (m) =>
+    found.push({ path: "patient.name", text: m[1] }),
+  );
+  // "52 year old male", "28 saal ki female", "a 45-year-old woman", "40 साल का आदमी"
   take(
-    /\b(\d{1,3})\s*[- ]?\s*(?:years?|yrs?|yo|y\/o|saal)(?:\s*[- ]?\s*old)?(?:\s+(?:ka|ki|ke))?(?:\s+(male|female|man|woman|boy|girl|ladka|ladki|gentleman|lady))?\b/gi,
+    /\b(\d{1,3})\s*[- ]?\s*(?:years?|yrs?|yo|y\/o|saal|साल)(?:\s*[- ]?\s*old)?(?:\s+(?:ka|ki|ke|का|की|के))?(?:\s+(male|female|man|woman|boy|girl|ladka|ladki|gentleman|lady|पुरुष|आदमी|लड़का|महिला|औरत|लड़की))?(?![\p{L}\p{M}\p{N}])/giu,
     (m) => {
       found.push({ path: "patient.age", text: m[1] });
       if (m[2]) found.push({ path: "patient.sex", text: SEX[m[2].toLowerCase()] });
@@ -164,20 +201,51 @@ function extractPatterns(text: string): { rest: string; found: Extracted[] } {
 }
 
 const NOISE = new Set(
-  "okay ok so and the a an um uh then next patient this is was on of in at to with he she they his her has had came come in now also right well yes no please".split(" "),
+  (
+    "okay ok so and the a an um uh then next patient this is was on of in at to with he she they his her has had came come in now also right well yes no please " +
+    "बंदे बंदा बंदी का की के है हैं और यह ये कि इसका इसकी इसके इनका उसका मरीज मरीज़ पेशेंट तो भी में मे नाम थोड़ा थोड़ी अभी hai aur ka ki ke"
+  ).split(" "),
 );
 
 /** True when what is left still says something worth sending to the AI. */
 export function isMeaningful(text: string): boolean {
-  const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   return words.filter((w) => w.length >= 3 && !NOISE.has(w)).length >= 2;
 }
 
 // ---------- The parser ----------
 
+function allCues(learned: LearnedCue[]): Cue[] {
+  return [...builtInCues(), ...learned.map((c) => ({ phrase: c.phrase, field: c.field }))];
+}
+
+/** How many Section Cues a phrase contains: two or more means a multi-section Dictation. */
+export function cueCount(phrase: string, learned: LearnedCue[]): number {
+  return findCueHits(phrase, allCues(learned)).length;
+}
+
+/** The field a phrase names when it is exactly a Section Cue and nothing else ("Allergies."), else null. */
+export function exactCue(phrase: string, learned: LearnedCue[]): FieldPath | null {
+  const p = normalisePhrase(phrase);
+  return allCues(learned).find((c) => c.phrase === p)?.field ?? null;
+}
+
+/**
+ * A Section Cue at the very start of a phrase, followed by content ("Allergies penicillin",
+ * "change allergies to sulfa drugs"). The rest of the phrase is the content, verbatim.
+ */
+export function leadingCue(
+  phrase: string,
+  learned: LearnedCue[],
+): { path: FieldPath; content: string; replace: boolean } | null {
+  const first = findCueHits(phrase, allCues(learned))[0];
+  if (!first || phrase.slice(0, first.start).trim()) return null;
+  const content = cleanSpoken(phrase.slice(first.contentStart));
+  return content ? { path: first.field, content, replace: first.replace } : null;
+}
+
 export function parseDictation(text: string, note: SoapNote, learned: LearnedCue[]): ParseResult {
-  const cues: Cue[] = [...builtInCues(), ...learned.map((c) => ({ phrase: c.phrase, field: c.field }))];
-  const hits = findCueHits(text, cues);
+  const hits = findCueHits(text, allCues(learned));
 
   const placements: Placement[] = [];
   const loose: string[] = [];

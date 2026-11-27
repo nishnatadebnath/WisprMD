@@ -1,7 +1,17 @@
 import { z } from "zod";
 import { guardLockedTerms, type LockedTerm } from "./memory";
 import type { ParseResult } from "./parser";
-import { changedFields, emptySoapNote, FIELD_PATHS, fieldValue, type FieldPath, type SoapNote, SoapNoteSchema } from "./soap";
+import {
+  changedFields,
+  emptySoapNote,
+  FIELD_PATHS,
+  FIELD_QUESTIONS,
+  fieldValue,
+  type FieldPath,
+  type SoapNote,
+  SoapNoteSchema,
+} from "./soap";
+import type { GuidedState } from "./guided";
 
 // ---------- Records ----------
 
@@ -35,6 +45,10 @@ export type Consultation = {
   createdAt: string;
   /** Every Dictation, in the order spoken. The "before". */
   dictations: string[];
+  /** For each Dictation, the field a Guided Session put it in (null for free Dictation). */
+  dictationFields?: (FieldPath | null)[];
+  /** Present once a Guided Session has been switched on for this Consultation. */
+  guided?: GuidedState;
   note: SoapNote;
   /** Who last wrote each field: the parser (the Clinician's words), the AI, or typing. */
   fieldSources: Partial<Record<FieldPath, FieldSource>>;
@@ -103,6 +117,7 @@ export function applyParsed(c: Consultation, dictation: string, parsed: ParseRes
   return {
     ...c,
     dictations: [...c.dictations, dictation],
+    dictationFields: [...(c.dictationFields ?? c.dictations.map(() => null)), null],
     note: parsed.note,
     fieldSources,
     lastChanged: changedFields(c.note, parsed.note),
@@ -191,17 +206,19 @@ function sameTitle(a: string, b: string): boolean {
 
 // ---------- Gaps ----------
 
-const CHECKLIST: { path: FieldPath; question: string }[] = [
-  { path: "subjective.chiefComplaint", question: "What is the chief complaint?" },
-  { path: "subjective.historyOfPresentIllness", question: "When did it start, and how has it progressed?" },
-  { path: "subjective.pastMedicalHistory", question: "Any past medical history?" },
-  { path: "subjective.medications", question: "What medications is the patient taking?" },
-  { path: "subjective.allergies", question: "Any known allergies?" },
-  { path: "objective.vitals", question: "What are the vitals?" },
-  { path: "objective.examination", question: "What did the examination show?" },
-  { path: "assessment.impression", question: "What is your assessment?" },
-  { path: "plan.plan", question: "What is the plan?" },
-];
+const CHECKLIST: { path: FieldPath; question: string }[] = (
+  [
+    "subjective.chiefComplaint",
+    "subjective.historyOfPresentIllness",
+    "subjective.pastMedicalHistory",
+    "subjective.medications",
+    "subjective.allergies",
+    "objective.vitals",
+    "objective.examination",
+    "assessment.impression",
+    "plan.plan",
+  ] as FieldPath[]
+).map((path) => ({ path, question: FIELD_QUESTIONS[path] }));
 
 /** The Gaps still open on a Consultation: the baseline checklist plus the AI's, minus dismissed ones. */
 export function openGaps(c: Consultation): Gap[] {

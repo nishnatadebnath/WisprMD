@@ -22,10 +22,11 @@ import {
   type RedFlag,
   type ReviewResult,
 } from "@/domain/consultation";
+import { describeOutcome, handleGuidedPhrase, setGuided } from "@/domain/guided";
 import { learnFromLeftover } from "@/domain/memory";
 import { parseDictation } from "@/domain/parser";
 import { SAMPLE_DICTATIONS } from "@/domain/samples";
-import { FIELD_LABELS, SECTIONS, soapNoteAsText, type FieldPath, type SectionKey } from "@/domain/soap";
+import { FIELD_LABELS, FIELD_QUESTIONS, SECTIONS, soapNoteAsText, type FieldPath, type SectionKey } from "@/domain/soap";
 import { bestMatch, parseVoiceCommand } from "@/domain/voiceCommands";
 import { deleteConsultation, getConsultation, getState, saveConsultation, setMemory, type State } from "@/lib/store";
 
@@ -47,6 +48,8 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
   const blocker = signOffBlocker(c);
   const patient = state.patients.find((p) => p.id === c.patientId);
   const kase = state.cases.find((k) => k.id === c.caseId);
+  const guidedOn = !signed && !!c.guided?.on;
+  const currentField = guidedOn ? (c.guided?.current ?? null) : null;
 
   useEffect(() => {
     if (!toast) return;
@@ -116,6 +119,8 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
         case "skipGap": {
           // No matching Gap: it was ordinary speech, so it falls through as a Dictation.
           const gap = signed ? null : bestMatch(command.target, gaps, gapText);
+          // In a Guided Session, an unmatched "skip X" must not be written into the Current Field.
+          if (!gap && guidedOn) return setToast({ kind: "error", message: `No open Gap matches “${command.target}”` });
           if (!gap) break;
           setText("");
           saveConsultation(dismissGap(latest(), gap.key));
@@ -134,6 +139,14 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
 
     if (signed) return setToast({ kind: "error", message: "This SOAP Note is Signed and locked." });
     setConfirming(false);
+
+    // Guided Session: the phrase goes, verbatim, into the Current Field. No AI call.
+    const guided = handleGuidedPhrase(latest(), input, getState().memory.learnedCues);
+    if (guided) {
+      saveConsultation(guided.consultation);
+      setText("");
+      return setToast({ kind: "info", message: describeOutcome(guided.outcome) });
+    }
 
     // 1. The local parser: no AI call.
     const before = latest();
@@ -182,7 +195,10 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
     setText(value);
     // Wispr Flow inserts a whole phrase at once; only then act on spoken triggers and commands,
     // so hand typing never submits mid-sentence (typists use ⌘/Ctrl + Enter).
-    if (grew > 3 && (SUBMIT_TRIGGER.test(value) || parseVoiceCommand(value))) void submit(value);
+    if (guidedOn) {
+      // Guided Session: every phrase Flow drops in is handled at once, so the Current Field moves on.
+      if (grew >= 2) void submit(value);
+    } else if (grew > 3 && (SUBMIT_TRIGGER.test(value) || parseVoiceCommand(value))) void submit(value);
   }
 
   return (
@@ -217,12 +233,20 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
       </div>
 
       <div className="grid flex-1 items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)_minmax(0,3.5fr)]">
-        {/* ---- Dictation: the "before" ---- */}
-        <section className="no-print flex flex-col gap-4">
+        {/* ---- Dictation: the "before". Pinned, so the prompt stays in view while the note scrolls. ---- */}
+        <section className="no-print flex flex-col gap-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
           <div className="rounded-xl border border-line bg-card p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-medium">Dictation</h2>
-              <div className="relative">
+              <div className="relative flex items-center gap-3">
+                <GuidedSwitch
+                  on={guidedOn}
+                  disabled={signed || !!pending}
+                  onToggle={() => {
+                    saveConsultation(setGuided(latest(), !guidedOn));
+                    inputRef.current?.focus();
+                  }}
+                />
                 <button
                   className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-raised disabled:opacity-40"
                   disabled={signed}
@@ -251,6 +275,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
                 )}
               </div>
             </div>
+            {guidedOn && <GuidedPrompt current={currentField} gaps={gaps.length} />}
             <textarea
               ref={inputRef}
               autoFocus
@@ -267,7 +292,9 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
               placeholder={
                 signed
                   ? "This SOAP Note is Signed and locked"
-                  : c.dictations.length === 0
+                  : guidedOn
+                    ? "Hold your Wispr Flow key and answer. When you let go, it moves to the next field."
+                    : c.dictations.length === 0
                     ? "Hold your Wispr Flow key and speak. Start sentences with section words like “chief complaint” or “allergies” and they go straight into the note.\n\nEnd with “generate note”, or press ⌘ Enter."
                     : "Keep talking: add details, or correct something (“change allergies to sulfa drugs”)"
               }
@@ -275,7 +302,9 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             />
             <div className="mt-3 flex items-center justify-between gap-4">
               <p className="text-xs leading-5 text-ink-3">
-                Say “sign the note”, “skip allergies” or “dismiss chest pain flag”
+                {guidedOn
+                  ? "Say “skip”, “back”, “more”, or a field name like “allergies” to jump"
+                  : "Say “sign the note”, “skip allergies” or “dismiss chest pain flag”"}
               </p>
               <button
                 onClick={() => void submit(text)}
@@ -292,12 +321,18 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             <div className="rounded-xl border border-line bg-card p-4">
               <h3 className="mb-3 text-sm font-medium text-ink-2">What you said</h3>
               <ol className="max-h-[40vh] space-y-3 overflow-auto">
-                {c.dictations.map((d, i) => (
-                  <li key={i} className="grid grid-cols-[20px_minmax(0,1fr)] gap-2 text-sm leading-6 text-ink-2">
-                    <span className="figures pt-px font-mono text-xs text-ink-3">{i + 1}</span>
-                    <span className="whitespace-pre-wrap">{d}</span>
-                  </li>
-                ))}
+                {c.dictations.map((d, i) => {
+                  const field = c.dictationFields?.[i];
+                  return (
+                    <li key={i} className="grid grid-cols-[20px_minmax(0,1fr)] gap-2 text-sm leading-6 text-ink-2">
+                      <span className="figures pt-px font-mono text-xs text-ink-3">{i + 1}</span>
+                      <span className="whitespace-pre-wrap">
+                        {field && <span className="mr-2 text-xs text-ink-3">{FIELD_LABELS[field]} ←</span>}
+                        {d}
+                      </span>
+                    </li>
+                  );
+                })}
               </ol>
             </div>
           )}
@@ -307,6 +342,8 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
         <SoapNoteView
           c={c}
           pending={pending}
+          currentField={currentField}
+          guidedOn={guidedOn}
           onEdit={(path, value) => saveConsultation(editField(latest(), path, value))}
         />
 
@@ -376,15 +413,20 @@ function Kbd({ children }: { children: React.ReactNode }) {
 function SoapNoteView({
   c,
   pending,
+  currentField,
+  guidedOn,
   onEdit,
 }: {
   c: Consultation;
   pending: null | "structuring" | "reviewing";
+  currentField: FieldPath | null;
+  guidedOn: boolean;
   onEdit: (path: FieldPath, value: string) => void;
 }) {
   const signed = c.status === "signed";
   const [copied, setCopied] = useState(false);
-  const empty = c.dictations.length === 0;
+  // A Guided Session shows the form straight away, so the Current Field is visible.
+  const empty = c.dictations.length === 0 && !guidedOn;
 
   return (
     <section className="print-full relative rounded-xl border border-line bg-card px-6 pb-6 pt-5">
@@ -436,7 +478,7 @@ function SoapNoteView({
         <>
           <div className="space-y-6">
             {SECTIONS.map((s) => (
-              <SectionBlock key={s.key} section={s} c={c} locked={signed} onEdit={onEdit} />
+              <SectionBlock key={s.key} section={s} c={c} locked={signed} currentField={currentField} onEdit={onEdit} />
             ))}
           </div>
           <MarkLegend className="no-print mt-6 border-t border-line pt-4" />
@@ -495,11 +537,13 @@ function SectionBlock({
   section,
   c,
   locked,
+  currentField,
   onEdit,
 }: {
   section: { key: SectionKey; title: string; letter?: string };
   c: Consultation;
   locked: boolean;
+  currentField: FieldPath | null;
   onEdit: (path: FieldPath, value: string) => void;
 }) {
   const fields = Object.entries(c.note[section.key]) as [string, string][];
@@ -519,13 +563,19 @@ function SectionBlock({
           const source = value ? c.fieldSources[path] : undefined;
           const mark = source === "parsed" ? "mark-parsed" : source === "ai" ? "mark-ai" : "mark-none";
           const figures = path === "patient.age" || path === "objective.vitals";
+          const isCurrent = currentField === path;
           return (
             <div
               key={`${path}:${value}`}
-              className={`grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)] items-start gap-4 py-2 ${changed ? "changed-field" : ""}`}
+              ref={isCurrent ? scrollIntoViewOnce : undefined}
+              aria-current={isCurrent ? "step" : undefined}
+              className={`grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)] items-start gap-4 py-2 transition-colors duration-200 ${
+                isCurrent ? "-mx-3 rounded-lg bg-accent-soft px-3 shadow-[inset_2px_0_0_var(--color-accent)]" : changed ? "changed-field" : ""
+              }`}
             >
-              <dt className="pt-1 text-[13px] leading-5 text-ink-2">
+              <dt className={`pt-1 text-[13px] leading-5 ${isCurrent ? "font-medium text-accent" : "text-ink-2"}`}>
                 {FIELD_LABELS[path]}
+                {isCurrent && <span className="no-print block text-xs font-normal text-accent">Speak now</span>}
                 {changed && <span className="no-print block text-xs text-accent">Updated</span>}
                 {kept && (
                   <span className="no-print block text-xs text-accent" title="The AI tried to reword one of your Locked Terms here">
@@ -741,5 +791,54 @@ function GapsPanel({
       )}
       <p className="mt-3 text-xs text-ink-3">Keep dictating and these close on their own</p>
     </Panel>
+  );
+}
+
+function scrollIntoViewOnce(el: HTMLDivElement | null) {
+  el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+/** The Guided Session switch (experimental). */
+function GuidedSwitch({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      disabled={disabled}
+      onClick={onToggle}
+      title="Guided Session (experimental): one field at a time"
+      className="inline-flex h-8 items-center gap-2 rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors duration-150 hover:text-ink disabled:opacity-40"
+    >
+      <span className={`relative h-4 w-7 rounded-full transition-colors duration-150 ${on ? "bg-accent" : "bg-line-strong"}`}>
+        <span
+          className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-150 ${on ? "translate-x-3.5" : "translate-x-0.5"}`}
+        />
+      </span>
+      Guided
+    </button>
+  );
+}
+
+/** What the Guided Session is waiting for: the Current Field and its question, or the end of the path. */
+function GuidedPrompt({ current, gaps }: { current: FieldPath | null; gaps: number }) {
+  return (
+    <div className="mb-3 rounded-lg border border-accent/30 bg-accent-soft px-4 py-3" aria-live="polite">
+      {current ? (
+        <>
+          <div className="text-xs text-accent">{FIELD_LABELS[current]}</div>
+          <div className="mt-0.5 text-lg font-medium leading-snug">{FIELD_QUESTIONS[current]}</div>
+        </>
+      ) : (
+        <>
+          <div className="text-xs text-accent">Guided path done</div>
+          <div className="mt-0.5 text-lg font-medium leading-snug">Say “sign the note”</div>
+          {gaps > 0 && (
+            <div className="mt-1 text-xs text-ink-2">
+              {gaps} {gaps === 1 ? "Gap" : "Gaps"} still open, listed on the right
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }
