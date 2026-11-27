@@ -15,7 +15,10 @@ import type { GuidedState } from "./guided";
 
 // ---------- Records ----------
 
-export type Clinician = { name: string; role: string };
+/** `pin` unlocks the Patient Screen; DEFAULT_PIN applies until the Clinician sets one. */
+export type Clinician = { name: string; role: string; pin?: string };
+
+export const DEFAULT_PIN = "1234";
 
 export type Patient = {
   id: string;
@@ -36,7 +39,22 @@ export type RedFlag = { key: string; title: string; reason: string; status: RedF
 
 export type Gap = { key: string; question: string; source: "checklist" | "ai" };
 
-export type FieldSource = "parsed" | "ai" | "typed";
+/** "patient": from a Patient Narration, not yet confirmed by the Clinician (shown as From Patient). */
+export type FieldSource = "parsed" | "ai" | "typed" | "patient";
+
+/** A health problem the AI suggests the Clinician consider. Never part of the SOAP Note unless accepted. */
+export type PossibleProblem = { key: string; name: string; because: string; toCheck: string };
+
+export type Narration = {
+  /** "patient": the Patient Screen is active; "done": handed back. */
+  status: "patient" | "done";
+  /** What the Patient said, verbatim: the narration, then any Follow-up answers. */
+  transcript: string[];
+  /** Follow-up Questions asked after the narration, in English and Hindi. */
+  followUps: { en: string; hi: string }[];
+  /** Set when the narration described an emergency on the fixed list. */
+  urgent?: string;
+};
 
 export type Consultation = {
   id: string;
@@ -49,6 +67,10 @@ export type Consultation = {
   dictationFields?: (FieldPath | null)[];
   /** Present once a Guided Session has been switched on for this Consultation. */
   guided?: GuidedState;
+  /** Present once the Consultation was handed to the Patient for a Patient Narration. */
+  narration?: Narration;
+  /** Suggestions for the Clinician only; cleared from view at Sign-off. */
+  possibleProblems?: PossibleProblem[];
   note: SoapNote;
   /** Who last wrote each field: the parser (the Clinician's words), the AI, or typing. */
   fieldSources: Partial<Record<FieldPath, FieldSource>>;
@@ -104,7 +126,24 @@ export const LeftoverResultSchema = z.object({
 export type LeftoverResult = z.infer<typeof LeftoverResultSchema>;
 
 /** What the AI returns for a Review. */
-export const ReviewResultSchema = z.object({ gaps: GapsSchema, redFlags: RedFlagsSchema });
+const PossibleProblemsSchema = z.array(
+  z.object({ key: z.string(), name: z.string(), because: z.string(), toCheck: z.string() }),
+);
+
+export const ReviewResultSchema = z.object({ gaps: GapsSchema, redFlags: RedFlagsSchema, possibleProblems: PossibleProblemsSchema });
+
+/** What the AI returns for a Patient Narration: only the Patient details and the Subjective section. */
+export const NarrationResultSchema = z.object({
+  patient: SoapNoteSchema.shape.patient,
+  subjective: SoapNoteSchema.shape.subjective,
+  /** The Patient's own short words for the chief complaint, as said. */
+  chiefComplaintQuote: z.string(),
+  followUpQuestions: z.array(z.object({ en: z.string(), hi: z.string() })),
+  urgent: z.object({ isUrgent: z.boolean(), reason: z.string() }),
+  redFlags: RedFlagsSchema,
+  possibleProblems: PossibleProblemsSchema,
+});
+export type NarrationResult = z.infer<typeof NarrationResultSchema>;
 export type ReviewResult = z.infer<typeof ReviewResultSchema>;
 
 // ---------- Applying a Dictation ----------
@@ -158,8 +197,67 @@ export function applyReview(c: Consultation, reviewedNote: SoapNote, result: Rev
     ...c,
     aiGaps: toGaps(result.gaps),
     redFlags: mergeRedFlags(c.redFlags, result.redFlags),
+    possibleProblems: result.possibleProblems.slice(0, 5),
     reviewedNote: JSON.stringify(reviewedNote),
     aiCalls: c.aiCalls + 1,
+  };
+}
+
+// ---------- Patient Narration ----------
+
+export function startNarration(c: Consultation): Consultation {
+  assertDraft(c);
+  return { ...c, narration: { status: "patient", transcript: c.narration?.transcript ?? [], followUps: c.narration?.followUps ?? [], urgent: c.narration?.urgent } };
+}
+
+/**
+ * Folds the AI's structuring of a Patient Narration into the Consultation. Only the Patient details and
+ * the Subjective section are taken (the AI never touches Objective, Assessment or Plan), and every field it
+ * changes is marked From Patient until the Clinician confirms it.
+ */
+export function applyNarrationResult(c: Consultation, said: string, result: NarrationResult, askFollowUps: boolean): Consultation {
+  assertDraft(c);
+  const quote = result.chiefComplaintQuote.trim().replace(/^["“]|["”]$/g, "");
+  const cc = result.subjective.chiefComplaint.trim();
+  const subjective = { ...result.subjective, chiefComplaint: cc && quote && !cc.includes(quote) ? `${cc} (“${quote}”)` : cc };
+  const note: SoapNote = { ...c.note, patient: result.patient, subjective };
+  const fieldSources = { ...c.fieldSources };
+  for (const path of changedFields(c.note, note)) fieldSources[path] = "patient";
+  const prior = c.narration ?? { status: "patient" as const, transcript: [], followUps: [] };
+  return {
+    ...c,
+    note,
+    fieldSources,
+    redFlags: mergeRedFlags(c.redFlags, result.redFlags),
+    possibleProblems: result.possibleProblems.slice(0, 5),
+    lastChanged: changedFields(c.note, note),
+    aiCalls: c.aiCalls + 1,
+    narration: {
+      ...prior,
+      transcript: [...prior.transcript, said],
+      followUps: askFollowUps ? result.followUpQuestions.slice(0, 3) : prior.followUps,
+      urgent: prior.urgent ?? (result.urgent.isUrgent ? result.urgent.reason || "Urgent symptoms described" : undefined),
+    },
+  };
+}
+
+export function finishNarration(c: Consultation): Consultation {
+  return c.narration ? { ...c, narration: { ...c.narration, status: "done" } } : c;
+}
+
+/** The Clinician accepts a Possible Problem: it is added to the Assessment as their own. */
+export function acceptProblem(c: Consultation, key: string): Consultation {
+  assertDraft(c);
+  const problem = c.possibleProblems?.find((p) => p.key === key);
+  if (!problem) return c;
+  const current = c.note.assessment.impression.trim();
+  if (current.toLowerCase().includes(problem.name.toLowerCase())) return c;
+  const impression = current ? `${current.replace(/[.;,]\s*$/, "")}; ${problem.name}` : problem.name;
+  return {
+    ...c,
+    note: { ...c.note, assessment: { impression } },
+    fieldSources: { ...c.fieldSources, "assessment.impression": "typed" },
+    lastChanged: ["assessment.impression"],
   };
 }
 
@@ -243,11 +341,16 @@ export function dismissRedFlag(c: Consultation, key: string): Consultation {
   };
 }
 
+/** True once anything has been said for this Consultation: a Dictation or a Patient Narration. */
+export function hasContent(c: Consultation): boolean {
+  return c.dictations.length > 0 || !!c.narration?.transcript.length;
+}
+
 // ---------- Sign-off ----------
 
 export function signOffBlocker(c: Consultation): string | null {
   if (c.status === "signed") return "This SOAP Note is already Signed.";
-  if (c.dictations.length === 0) return "Dictate the Consultation before signing off.";
+  if (!hasContent(c)) return "Dictate the Consultation before signing off.";
   const open = c.redFlags.filter((f) => f.status === "open");
   if (open.length > 0) {
     return `Acknowledge ${open.length === 1 ? "the Red Flag" : `${open.length} Red Flags`} first: ${open
@@ -261,7 +364,10 @@ export function signOffBlocker(c: Consultation): string | null {
 export function signOff(c: Consultation, clinician: Clinician, now: string): Consultation {
   const blocker = signOffBlocker(c) ?? (needsReview(c) ? "The SOAP Note needs its Review before Sign-off." : null);
   if (blocker) throw new Error(blocker);
-  return { ...c, status: "signed", signedBy: clinician, signedAt: now, lastChanged: [] };
+  // Possible Problems are dropped from view: the Signed record shows only what the Clinician decided.
+  const { pin: _pin, ...signer } = clinician;
+  void _pin;
+  return { ...c, status: "signed", signedBy: signer, signedAt: now, lastChanged: [], possibleProblems: [] };
 }
 
 function assertDraft(c: Consultation) {

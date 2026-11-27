@@ -50,7 +50,7 @@ const BUILT_IN: Record<string, string[]> = {
   "subjective.medications": ["medications", "medication", "current medications", "meds", "drug history", "दवाइयां", "दवाई", "दवा"],
   "subjective.allergies": ["allergies", "allergy", "allergic to", "drug allergies", "known allergies", "एलर्जी"],
   "subjective.familyHistory": ["family history", "fhx"],
-  "subjective.socialHistory": ["social history", "shx"],
+  "subjective.personalHistory": ["personal history", "social history", "shx", "habits"],
   "subjective.reviewOfSystems": ["review of systems", "systemic review", "ros"],
   "objective.vitals": ["vitals", "vital signs"],
   "objective.examination": ["on examination", "examination", "physical exam", "on exam", "exam", "o/e"],

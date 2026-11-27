@@ -7,7 +7,8 @@ export type VoiceCommand =
   | { type: "confirm" }
   | { type: "cancel" }
   | { type: "skipGap"; target: string }
-  | { type: "dismissFlag"; target: string };
+  | { type: "dismissFlag"; target: string }
+  | { type: "addProblem"; target: string };
 
 export function parseVoiceCommand(text: string): VoiceCommand | null {
   const t = text
@@ -22,6 +23,10 @@ export function parseVoiceCommand(text: string): VoiceCommand | null {
   if (/^(cancel|don t sign|do not sign|not yet)$/.test(t)) return { type: "cancel" };
 
   // Targets are kept short so ordinary sentences ("ignore the BP reading from triage") stay Dictation.
+  // "add allergic rhinitis": accept a Possible Problem into the Assessment (only if one matches).
+  const add = t.match(/^add (.+?)( to (the )?assessment)?$/);
+  if (add && add[1].split(" ").length <= 5) return { type: "addProblem", target: add[1] };
+
   const dismiss = t.match(/^dismiss (the )?(.+?)( red)?( flag)?$/);
   if (dismiss && dismiss[2].split(" ").length <= 4) return { type: "dismissFlag", target: dismiss[2] };
 

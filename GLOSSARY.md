@@ -9,7 +9,7 @@ The healthcare practitioner who conducts the Consultation and speaks the Dictati
 _Avoid_: Doctor, provider, user, practitioner
 
 **Patient**:
-The person whose health is being recorded. Never uses the app directly.
+The person whose health is being recorded. Uses the app only for a Patient Narration, on the Patient Screen; never sees the SOAP Note or anyone else's record.
 _Avoid_: Client, case (a Patient is not a Case)
 
 ## Clinical record
@@ -37,6 +37,10 @@ _Avoid_: Approve, finalize, submit, sign up
 **Addendum** _(later)_:
 A dated note attached to a Signed SOAP Note to add or correct information after Sign-off, since a Signed SOAP Note itself never changes.
 _Avoid_: Edit, revision
+
+**Personal history**:
+The Patient's diet, appetite, sleep, bowel and bladder habits, habits (smoking, alcohol, tobacco), occupation and living situation, as one Subjective field.
+_Avoid_: Social history, lifestyle
 
 **Section**:
 One of the four parts of a SOAP Note. **Subjective**: what the Patient reports (complaint, history, medications, allergies). **Objective**: what the Clinician observes or measures (vitals, exam findings). **Assessment**: the Clinician's diagnosis or impression. **Plan**: the Clinician's next steps (treatment, tests, follow-up).
@@ -87,6 +91,28 @@ _Avoid_: Unparsed text, remainder
 The single AI check of the whole SOAP Note before Sign-off, which raises Red Flags and complaint-specific Gaps.
 _Avoid_: Validation, audit, final check
 
+## Patient Narration
+
+**Patient Narration**:
+The Patient telling their own story, in their own words and language, before the Consultation, which becomes a draft of the Subjective section for the Clinician to verify.
+_Avoid_: Intake, self-report, questionnaire
+
+**Patient Screen**:
+The locked screen a device shows after the Clinician hands it to the Patient: prompts in English and Hindi and a Dictation box, and nothing else from the app.
+_Avoid_: Kiosk, patient mode, portal
+
+**Follow-up Question**:
+One of at most three plain-language questions the Patient is asked after their narration, about something a complete history needs that they did not mention.
+_Avoid_: Gap (a Gap is shown to the Clinician), prompt
+
+**From Patient**:
+A field whose content came from a Patient Narration and has not yet been confirmed by the Clinician. It becomes the Clinician's once they dictate or type over it.
+_Avoid_: Unverified, patient-entered
+
+**Urgent**:
+A Consultation whose Patient Narration describes one of a short fixed list of emergencies (e.g. chest pain now, breathlessness, stroke signs, heavy bleeding, thoughts of self-harm). The Patient Screen tells the Patient to alert reception at once.
+_Avoid_: Emergency flag, critical (an Urgent Consultation may also carry Red Flags)
+
 ## Guidance
 
 **Gap**:
@@ -96,6 +122,10 @@ _Avoid_: Missing field, warning, prompt
 **Red Flag**:
 A combination of findings in the SOAP Note that may point to an urgent or dangerous condition and that the Clinician should not miss.
 _Avoid_: Alert, warning, risk
+
+**Possible Problem**:
+A health problem the AI suggests the Clinician consider, with the findings it rests on and what would confirm or rule it out. Shown only to the Clinician, never part of the SOAP Note unless the Clinician accepts it into the Assessment.
+_Avoid_: Diagnosis, differential, prediction
 
 **Acknowledge**:
 The Clinician's act of dealing with a Red Flag, either by addressing it in the SOAP Note or by dismissing it. Every Red Flag must be Acknowledged before Sign-off; Gaps need not be.

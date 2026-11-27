@@ -10,6 +10,10 @@ export function MarkLegend({ className = "" }: { className?: string }) {
         <span className="mark-ai h-3" aria-hidden />
         Placed by AI
       </span>
+      <span className="flex items-center gap-2">
+        <span className="mark-patient h-3" aria-hidden />
+        From patient, to confirm
+      </span>
     </div>
   );
 }

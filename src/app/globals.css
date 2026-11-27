@@ -67,3 +67,6 @@ body {
   body { background: white; }
   .print-full { width: 100% !important; max-width: none !important; grid-column: 1 / -1 !important; }
 }
+
+/* From Patient: content from a Patient Narration that the Clinician has not confirmed yet. */
+.mark-patient { border-left: 3px double var(--color-accent); }

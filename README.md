@@ -18,6 +18,10 @@ The AI never writes the Assessment or Plan itself (`docs/adr/0002-...`). Why the
 
 Wispr Flow is the only voice input: the app has no microphone of its own (`docs/adr/0001-...`). Without Flow, type or use **Load sample**. Try the samples in order: fully cued (0 AI calls), mixed (learns cues), Hindi/English narrative.
 
+## Patient Narration
+
+On a draft Consultation, **Hand to patient** opens a locked Patient Screen. The Patient tells their story in English or Hindi (via Wispr Flow), says "I'm done" / "बस, हो गया", answers up to 3 Follow-up Questions, and the Subjective section is drafted for you, marked *From patient* until you confirm it. Possible Problems appear in your guidance column only (ADR 0004). Your 4-digit PIN (default `1234`, change it in your profile) brings you back. The lock is in the app only: on a shared clinic device, also use the browser's kiosk or guided-access mode so the address bar is out of reach.
+
 ## Run it
 
 ```bash

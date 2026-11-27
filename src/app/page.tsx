@@ -47,6 +47,7 @@ export default function PatientsPage() {
           {state.patients.map((p) => {
             const cases = state.cases.filter((k) => k.patientId === p.id);
             const drafts = state.consultations.filter((c) => c.patientId === p.id && c.status === "draft").length;
+            const urgent = state.consultations.some((c) => c.patientId === p.id && c.status === "draft" && c.narration?.urgent);
             const latest = cases[0]?.title;
             return (
               <li key={p.id}>
@@ -62,6 +63,12 @@ export default function PatientsPage() {
                   </div>
                   <div className="min-w-0 truncate text-sm text-ink-2">{latest || <span className="text-ink-3">No Case yet</span>}</div>
                   <div className="figures flex items-center gap-4 font-mono text-xs text-ink-3">
+                    {urgent && (
+                      <span className="flex items-center gap-1.5 text-danger">
+                        <span className="h-1.5 w-1.5 rounded-full bg-danger" aria-hidden />
+                        urgent
+                      </span>
+                    )}
                     {drafts > 0 && (
                       <span className="flex items-center gap-1.5 text-pending">
                         <span className="h-1.5 w-1.5 rounded-full bg-pending" aria-hidden />

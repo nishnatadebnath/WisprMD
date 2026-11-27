@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 import { AppHeader } from "@/components/AppHeader";
@@ -18,7 +19,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <div className="no-print border-b border-line bg-raised px-6 py-1 text-center text-xs text-ink-3">
           Hackathon demo · synthetic data only · not for clinical use
         </div>
-        <AppHeader />
+        <Suspense fallback={null}>
+          <AppHeader />
+        </Suspense>
         <main className="flex-1 flex flex-col">{children}</main>
       </body>
     </html>

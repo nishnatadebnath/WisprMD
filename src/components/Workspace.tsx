@@ -2,21 +2,25 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AudioLines, Check, ChevronDown, ChevronLeft, Copy, Lock, PenLine, Printer, TriangleAlert } from "lucide-react";
+import { AudioLines, Check, ChevronDown, ChevronLeft, Copy, Lightbulb, Lock, PenLine, Plus, Printer, TriangleAlert, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MarkLegend } from "@/components/MarkLegend";
 import {
+  acceptProblem,
   applyLeftoverResult,
   applyParsed,
   applyReview,
   dismissGap,
   dismissRedFlag,
   editField,
+  hasContent,
   needsReview,
   openGaps,
   signOff,
   signOffBlocker,
+  startNarration,
   type Consultation,
+  type PossibleProblem,
   type Gap,
   type LeftoverResult,
   type RedFlag,
@@ -76,7 +80,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
     let current = latest();
     // A changed note is Reviewed first: only the Review can mark a Red Flag as addressed by the new plan.
     const early = signOffBlocker(current);
-    const reviewCanHelp = needsReview(current) && current.status !== "signed" && current.dictations.length > 0;
+    const reviewCanHelp = needsReview(current) && current.status !== "signed" && hasContent(current);
     if (early && !reviewCanHelp) return setToast({ kind: "error", message: early });
     if (needsReview(current)) {
       setPending("reviewing");
@@ -133,6 +137,15 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           setText("");
           saveConsultation(dismissRedFlag(latest(), flag.key));
           return setToast({ kind: "info", message: `Red Flag dismissed: ${flag.title}` });
+        }
+        case "addProblem": {
+          const problems = signed ? [] : (c.possibleProblems ?? []);
+          const problem = bestMatch(command.target, problems, (p) => `${p.name} ${p.key.replace(/-/g, " ")}`);
+          // Most of the problem's name must be said, so "add fever medicine" never accepts "Dengue fever".
+          if (!problem || !saysMostOf(command.target, problem.name)) break;
+          setText("");
+          saveConsultation(acceptProblem(latest(), problem.key));
+          return setToast({ kind: "success", message: `Added to assessment: ${problem.name}` });
         }
       }
     }
@@ -216,7 +229,27 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           <p className="figures mt-1 font-mono text-xs text-ink-3">
             Consultation · {new Date(c.createdAt).toLocaleString()} · {c.aiCalls} AI {c.aiCalls === 1 ? "call" : "calls"}
           </p>
+          {c.narration?.urgent && (
+            <p className="mt-2 inline-flex items-center gap-2 rounded-lg bg-danger-soft px-3 py-1.5 text-sm text-danger">
+              <TriangleAlert size={16} strokeWidth={1.5} aria-hidden />
+              Urgent: {c.narration.urgent}
+            </p>
+          )}
         </div>
+        <div className="flex shrink-0 items-center gap-4">
+        {!signed && !c.narration && c.dictations.length === 0 && (
+          <button
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm transition-colors duration-150 hover:bg-raised"
+            title="Let the Patient tell their story on this device before you start. Your PIN brings you back."
+            onClick={() => {
+              saveConsultation(startNarration(latest()));
+              router.push(`/narrate/${c.id}`);
+            }}
+          >
+            <UserRound size={16} strokeWidth={1.5} aria-hidden />
+            Hand to patient
+          </button>
+        )}
         {!signed && (
           <button
             className="shrink-0 text-xs text-ink-3 transition-colors duration-150 hover:text-danger"
@@ -230,6 +263,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             Discard draft
           </button>
         )}
+        </div>
       </div>
 
       <div className="grid flex-1 items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)_minmax(0,3.5fr)]">
@@ -294,7 +328,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
                   ? "This SOAP Note is Signed and locked"
                   : guidedOn
                     ? "Hold your Wispr Flow key and answer. When you let go, it moves to the next field."
-                    : c.dictations.length === 0
+                    : !hasContent(c)
                     ? "Hold your Wispr Flow key and speak. Start sentences with section words like “chief complaint” or “allergies” and they go straight into the note.\n\nEnd with “generate note”, or press ⌘ Enter."
                     : "Keep talking: add details, or correct something (“change allergies to sulfa drugs”)"
               }
@@ -316,6 +350,23 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
               </button>
             </div>
           </div>
+
+          {!!c.narration?.transcript.length && (
+            <div className="rounded-xl border border-line bg-card p-4">
+              <h3 className="mb-3 text-sm font-medium text-ink-2">Patient narration</h3>
+              <ol className="space-y-3 text-sm leading-6 text-ink-2">
+                {c.narration.transcript.map((t, i) => (
+                  <li key={i}>
+                    <span className="mr-2 text-xs text-ink-3">{i === 0 ? "Story" : "Follow-up answers"}</span>
+                    {i === 1 && c.narration!.followUps.length > 0 && (
+                      <span className="block text-xs text-ink-3">Asked: {c.narration!.followUps.map((q) => q.en).join(" · ")}</span>
+                    )}
+                    <span className="whitespace-pre-wrap">{t}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
 
           {c.dictations.length > 0 && (
             <div className="rounded-xl border border-line bg-card p-4">
@@ -360,10 +411,15 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             clinicianName={state.clinician.name}
           />
           <RedFlagsPanel flags={c.redFlags} locked={signed} onDismiss={(k) => saveConsultation(dismissRedFlag(latest(), k))} />
+          <ProblemsPanel
+            problems={signed ? [] : (c.possibleProblems ?? [])}
+            accepted={c.note.assessment.impression}
+            onAccept={(key) => saveConsultation(acceptProblem(latest(), key))}
+          />
           <GapsPanel
             gaps={gaps}
             locked={signed}
-            hasDictation={c.dictations.length > 0}
+            hasDictation={hasContent(c)}
             onSkip={(k) => saveConsultation(dismissGap(latest(), k))}
           />
         </aside>
@@ -381,6 +437,14 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
       )}
     </div>
   );
+}
+
+function saysMostOf(spoken: string, name: string): boolean {
+  const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{M}\p{N}]{3,}/gu) ?? [];
+  const said = new Set(words(spoken));
+  const needed = words(name);
+  const hit = needed.filter((w) => said.has(w) || [...said].some((s) => s.startsWith(w) || w.startsWith(s))).length;
+  return needed.length > 0 && hit / needed.length >= 0.6 && words(spoken).length <= needed.length + 1;
 }
 
 /** What the AI should already know, so Red Flag and Gap keys stay stable and Locked Terms are respected. */
@@ -426,7 +490,7 @@ function SoapNoteView({
   const signed = c.status === "signed";
   const [copied, setCopied] = useState(false);
   // A Guided Session shows the form straight away, so the Current Field is visible.
-  const empty = c.dictations.length === 0 && !guidedOn;
+  const empty = !hasContent(c) && !guidedOn;
 
   return (
     <section className="print-full relative rounded-xl border border-line bg-card px-6 pb-6 pt-5">
@@ -561,7 +625,8 @@ function SectionBlock({
           const changed = c.lastChanged.includes(path);
           const kept = c.keptWording.includes(path);
           const source = value ? c.fieldSources[path] : undefined;
-          const mark = source === "parsed" ? "mark-parsed" : source === "ai" ? "mark-ai" : "mark-none";
+          const mark =
+            source === "parsed" ? "mark-parsed" : source === "ai" ? "mark-ai" : source === "patient" ? "mark-patient" : "mark-none";
           const figures = path === "patient.age" || path === "objective.vitals";
           const isCurrent = currentField === path;
           return (
@@ -585,7 +650,17 @@ function SectionBlock({
               </dt>
               <dd
                 className={`${mark} pl-3`}
-                title={source === "parsed" ? "Your words" : source === "ai" ? "Placed by AI" : source === "typed" ? "Typed" : undefined}
+                title={
+                  source === "parsed"
+                    ? "Your words"
+                    : source === "ai"
+                      ? "Placed by AI"
+                      : source === "patient"
+                        ? "From patient, to confirm: dictate or type over it to make it yours"
+                        : source === "typed"
+                          ? "Typed"
+                          : undefined
+                }
               >
                 <EditableField value={value} locked={locked} figures={figures} onSave={(v) => onEdit(path, v)} />
               </dd>
@@ -684,7 +759,7 @@ function SignOffPanel(props: {
       </Panel>
     );
   }
-  const reviewCanHelp = needsReview(c) && c.dictations.length > 0;
+  const reviewCanHelp = needsReview(c) && hasContent(c);
   return (
     <Panel>
       <button
@@ -840,5 +915,62 @@ function GuidedPrompt({ current, gaps }: { current: FieldPath | null; gaps: numb
         </>
       )}
     </div>
+  );
+}
+
+/** Possible Problems: suggestions for the Clinician only, never part of the note unless accepted (ADR 0004). */
+function ProblemsPanel({
+  problems,
+  accepted,
+  onAccept,
+}: {
+  problems: PossibleProblem[];
+  accepted: string;
+  onAccept: (key: string) => void;
+}) {
+  if (problems.length === 0) return null;
+  return (
+    <Panel>
+      <h2 className="flex items-center gap-2 font-medium">
+        <Lightbulb size={16} strokeWidth={1.5} className="text-ink-3" aria-hidden />
+        Possible problems
+      </h2>
+      <p className="mb-3 mt-1 text-xs text-ink-3">Suggestions for you, not part of the note</p>
+      <ul className="space-y-3">
+        {problems.map((p) => {
+          const isIn = accepted.toLowerCase().includes(p.name.toLowerCase());
+          return (
+            <li key={p.key} className="rounded-lg bg-raised p-3 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <span className="font-medium">{p.name}</span>
+                {isIn ? (
+                  <span className="flex shrink-0 items-center gap-1 text-xs text-positive">
+                    <Check size={14} strokeWidth={1.5} aria-hidden />
+                    In assessment
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => onAccept(p.key)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line-strong bg-card px-2 py-0.5 text-xs text-ink-2 transition-colors duration-150 hover:text-ink"
+                  >
+                    <Plus size={12} strokeWidth={1.5} aria-hidden />
+                    Add to assessment
+                  </button>
+                )}
+              </div>
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                <span className="text-ink-3">Because </span>
+                {p.because}
+              </p>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink-2">
+                <span className="text-ink-3">To check </span>
+                {p.toCheck}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-xs text-ink-3">Or say “add” and the problem name</p>
+    </Panel>
   );
 }

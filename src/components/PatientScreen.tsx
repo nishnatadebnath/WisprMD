@@ -1,0 +1,271 @@
+"use client";
+
+import { AudioLines, Lock, TriangleAlert } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { use, useEffect, useRef, useState } from "react";
+import { applyNarrationResult, DEFAULT_PIN, finishNarration, type NarrationResult } from "@/domain/consultation";
+import { getConsultation, getState, saveConsultation, useStore } from "@/lib/store";
+
+/**
+ * Saying one of these at the end tells the app the Patient has finished. Only explicit phrases: everyday
+ * endings like "हो गया" ("बुखार हो गया") or "done" must not cut a story short.
+ */
+const FINISHED = /[\s,.]*\b(i'?m done|i am done|that'?s all|that is all)[\s.!]*$|[\s,.]*(बस,?\s*हो\s*गया|bas,?\s*ho\s*gaya)[\s.!।]*$/iu;
+
+const MENTION: [string, string][] = [
+  ["When it started", "कब से है"],
+  ["Medicines you take", "कौन सी दवाइयाँ लेते हैं"],
+  ["Allergies", "कोई एलर्जी"],
+  ["Illnesses in the family", "परिवार में कोई बीमारी"],
+  ["Sleep, appetite, habits", "नींद, भूख, आदतें"],
+];
+
+/**
+ * The locked Patient Screen for a Patient Narration. Shows prompts in English and Hindi and a Dictation box,
+ * nothing else from the app. Only the Clinician's PIN leads back to the Consultation.
+ */
+export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params);
+  const state = useStore();
+  const router = useRouter();
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  const [askPin, setAskPin] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // Keep the Patient on this screen: the browser's back button does nothing here.
+  useEffect(() => {
+    history.pushState(null, "", location.href);
+    const stay = () => history.pushState(null, "", location.href);
+    window.addEventListener("popstate", stay);
+    return () => window.removeEventListener("popstate", stay);
+  }, []);
+
+  if (!state) return null;
+  const c = state.consultations.find((x) => x.id === id);
+  const n = c?.narration;
+  const active = c && c.status === "draft" && n?.status === "patient";
+
+  const phase: "narrate" | "followup" | "done" | "urgent" = !n
+    ? "done"
+    : n.urgent
+      ? "urgent"
+      : n.transcript.length === 0
+        ? "narrate"
+        : n.transcript.length === 1 && n.followUps.length > 0
+          ? "followup"
+          : "done";
+
+  async function finish(raw: string) {
+    const said = raw.replace(FINISHED, "").trim();
+    const current = getConsultation(id);
+    if (!said || pending || !current?.narration) return;
+    const askFollowUps = current.narration.transcript.length === 0;
+    setPending(true);
+    setError(false);
+    try {
+      const res = await fetch("/api/narrate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          current: { patient: current.note.patient, subjective: current.note.subjective },
+          transcript: [...current.narration.transcript, said],
+          askFollowUps,
+          redFlags: current.redFlags.map(({ key, title }) => ({ key, title })),
+          gaps: [],
+          lockedTerms: getState().memory.lockedTerms.map((t) => t.term),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Something went wrong");
+      saveConsultation(applyNarrationResult(getConsultation(id) ?? current, said, body as NarrationResult, askFollowUps));
+      setText("");
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+      inputRef.current?.focus();
+    }
+  }
+
+  function onChange(value: string) {
+    const grew = value.length - text.length;
+    setText(value);
+    // Wispr Flow inserts a whole phrase at once; "I'm done" / "बस हो गया" at the end finishes.
+    if (grew > 3 && FINISHED.test(value)) void finish(value);
+  }
+
+  function unlock(pin: string) {
+    const expected = state?.clinician.pin || DEFAULT_PIN;
+    if (pin !== expected) return false;
+    const current = getConsultation(id);
+    if (current) saveConsultation(finishNarration(current));
+    router.push(`/consultations/${id}`);
+    return true;
+  }
+
+  return (
+    <div className="relative flex flex-1 flex-col items-center px-8 py-12">
+      <button
+        onClick={() => setAskPin(true)}
+        className="absolute right-6 top-4 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-ink-3 transition-colors duration-150 hover:bg-raised hover:text-ink"
+      >
+        <Lock size={14} strokeWidth={1.5} aria-hidden />
+        Clinician
+      </button>
+
+      <div className="w-full max-w-[720px]">
+        <div className="mb-10 flex items-center gap-2 text-ink-2">
+          <AudioLines size={20} strokeWidth={1.75} className="text-accent" aria-hidden />
+          <span className="font-medium">Before you see the doctor</span>
+          <span className="text-ink-3">· डॉक्टर से मिलने से पहले</span>
+        </div>
+
+        {!active && phase !== "urgent" ? (
+          <Message en="Thank you, the doctor will see this" hi="धन्यवाद, डॉक्टर इसे देखेंगे" />
+        ) : phase === "urgent" ? (
+          <div className="rounded-xl border border-danger/30 bg-danger-soft px-8 py-10 text-center">
+            <TriangleAlert size={32} strokeWidth={1.5} className="mx-auto text-danger" aria-hidden />
+            <p className="mt-4 text-[32px] font-medium leading-tight text-danger">Please tell the reception staff now</p>
+            <p className="mt-2 text-2xl text-ink">कृपया अभी रिसेप्शन पर बताइए</p>
+          </div>
+        ) : phase === "done" ? (
+          <Message en="Thank you, the doctor will see this" hi="धन्यवाद, डॉक्टर इसे देखेंगे" />
+        ) : (
+          <>
+            {phase === "narrate" ? (
+              <>
+                <h1 className="text-[36px] font-medium leading-tight tracking-[-0.02em]">Tell us what&apos;s bothering you, in your own words</h1>
+                <p className="mt-2 text-2xl text-ink-2">अपनी परेशानी अपने शब्दों में बताइए</p>
+                <div className="mt-6 rounded-xl border border-line bg-card px-5 py-4">
+                  <p className="text-sm text-ink-2">You can also mention · आप यह भी बता सकते हैं</p>
+                  <ul className="mt-2 grid gap-x-6 gap-y-1 text-[15px] sm:grid-cols-2">
+                    {MENTION.map(([en, hi]) => (
+                      <li key={en}>
+                        {en} <span className="text-ink-3">· {hi}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </>
+            ) : (
+              <>
+                <h1 className="text-[32px] font-medium leading-tight tracking-[-0.02em]">A few more questions</h1>
+                <p className="mt-1 text-xl text-ink-2">कुछ और सवाल</p>
+                <ol className="mt-6 space-y-3">
+                  {n!.followUps.map((q, i) => (
+                    <li key={i} className="rounded-xl border border-line bg-card px-5 py-3">
+                      <div className="text-lg">{q.en}</div>
+                      <div className="text-ink-2">{q.hi}</div>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+
+            <textarea
+              ref={inputRef}
+              autoFocus
+              value={text}
+              disabled={pending}
+              onChange={(e) => onChange(e.target.value)}
+              rows={6}
+              placeholder={"Hold the Wispr Flow key and speak · बोलने के लिए Wispr Flow की बटन दबाकर रखें\n\nSay “I'm done” when finished · खत्म होने पर “बस, हो गया” कहें"}
+              className="mt-6 w-full resize-none rounded-xl border border-line bg-card p-4 text-lg leading-relaxed placeholder:text-ink-3 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
+            />
+            {error && (
+              <p className="mt-3 text-danger">
+                Something went wrong, please tell the reception staff · कुछ गड़बड़ हुई, कृपया रिसेप्शन पर बताइए
+              </p>
+            )}
+            <div className="mt-4 flex justify-end">
+              <button
+                onClick={() => void finish(text)}
+                disabled={pending || !text.trim()}
+                className="inline-flex h-12 items-center rounded-[10px] bg-accent px-6 text-lg font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-[background-color,transform,opacity] duration-150 hover:bg-accent-hover active:scale-[0.98] disabled:opacity-40"
+              >
+                {pending ? "Please wait · कृपया रुकिए" : "I'm done · बस, हो गया"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {askPin && <PinDialog onCancel={() => setAskPin(false)} onSubmit={unlock} />}
+    </div>
+  );
+}
+
+function Message({ en, hi }: { en: string; hi: string }) {
+  return (
+    <div className="py-16 text-center">
+      <p className="text-[36px] font-medium leading-tight">{en}</p>
+      <p className="mt-2 text-2xl text-ink-2">{hi}</p>
+    </div>
+  );
+}
+
+const MAX_TRIES = 5;
+const LOCK_MS = 60_000;
+
+function PinDialog({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: (pin: string) => boolean }) {
+  const [pin, setPin] = useState("");
+  const [wrong, setWrong] = useState(false);
+  const tries = useRef(0);
+  const [locked, setLocked] = useState(false);
+  return (
+    <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/30 px-6" role="dialog" aria-modal aria-label="Clinician PIN">
+      <form
+        className="w-full max-w-[320px] rounded-2xl border border-line bg-card p-6 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (locked) return;
+          if (!onSubmit(pin)) {
+            tries.current += 1;
+            if (tries.current >= MAX_TRIES) {
+              tries.current = 0;
+              setLocked(true);
+              setTimeout(() => setLocked(false), LOCK_MS);
+            }
+            setWrong(true);
+            setPin("");
+          }
+        }}
+      >
+        <div className="font-medium">Clinician PIN</div>
+        <p className="mt-1 text-sm text-ink-2">Enter your 4-digit PIN to open the Consultation</p>
+        <input
+          autoFocus
+          inputMode="numeric"
+          type="password"
+          maxLength={4}
+          value={pin}
+          onChange={(e) => {
+            setPin(e.target.value.replace(/\D/g, ""));
+            setWrong(false);
+          }}
+          className="figures mt-4 h-12 w-full rounded-lg border border-line-strong bg-canvas px-3 text-center font-mono text-2xl tracking-[0.4em] focus:outline-none focus:ring-2 focus:ring-accent/30"
+          aria-label="PIN"
+        />
+        {locked ? (
+          <p className="mt-2 text-sm text-danger">Too many wrong tries. Try again in a minute</p>
+        ) : (
+          wrong && <p className="mt-2 text-sm text-danger">Wrong PIN</p>
+        )}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onCancel} className="h-9 rounded-lg border border-line px-3 text-sm text-ink-2 hover:text-ink">
+            Cancel
+          </button>
+          <button
+            disabled={pin.length !== 4 || locked}
+            className="h-9 rounded-lg bg-ink px-4 text-sm font-medium text-white transition-opacity duration-150 disabled:opacity-40"
+          >
+            Open
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+

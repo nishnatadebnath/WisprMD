@@ -3,8 +3,10 @@ import { ApiError, GoogleGenAI, ThinkingLevel, type GenerateContentResponse } fr
 import { z } from "zod";
 import {
   LeftoverResultSchema,
+  NarrationResultSchema,
   ReviewResultSchema,
   type LeftoverResult,
+  type NarrationResult,
   type ReviewResult,
 } from "@/domain/consultation";
 import { FIELD_LABELS, type SoapNote } from "@/domain/soap";
@@ -76,10 +78,39 @@ Rules for lockedTerms (the Clinician's specific clinical words):
 
 ${SHARED_RULES}`;
 
-const REVIEW_SYSTEM = `You are the safety reviewer inside WisprMD, a voice-first case-taking tool for clinicians.
-The Clinician is about to sign this SOAP Note. Check the whole note for Red Flags and for complaint-specific Gaps. Do not change the note.
+const PROBLEM_RULES = `Rules for possibleProblems (suggestions for the Clinician only; never part of the note):
+- 3 to 5 health problems a careful clinician would consider, most relevant first. Return an empty list if the information is too thin.
+- name: the problem in standard clinical terms. because: the specific findings from the history that point to it. toCheck: what would confirm or rule it out (a question, an examination or a test).
+- No likelihoods, percentages or certainty words. key: a stable kebab-case id.`;
 
-${SHARED_RULES}`;
+const REVIEW_SYSTEM = `You are the safety reviewer inside WisprMD, a voice-first case-taking tool for clinicians.
+The Clinician is about to sign this SOAP Note. Check the whole note for Red Flags and complaint-specific Gaps, and suggest Possible Problems. Do not change the note.
+
+${SHARED_RULES}
+
+${PROBLEM_RULES}`;
+
+const NARRATION_SYSTEM = `You are the history-taking engine inside WisprMD. A Patient has told their own story, in their own words and possibly in Hindi or a Hindi/English mix, before seeing the Clinician.
+Turn it into a standardized, physician-readable history. You receive the current patient details and Subjective section (JSON), what the Patient has said so far, and possibly their answers to Follow-up Questions.
+
+Rules for patient and subjective (return every field; "" when not mentioned):
+- Concise clinical English, third person, whatever language was spoken. Translate everything. Normalise durations ("since Tuesday" -> "x 4 days" only if the day is clear; otherwise keep "since Tuesday").
+- chiefComplaint: the main problem and its duration in clinical terms (e.g. "Chest heaviness x 4 days"). chiefComplaintQuote: the Patient's own words for the main complaint only, exactly as said, in the original language, at most 10 words (e.g. "seene mein bahut tez dard").
+- historyOfPresentIllness: onset, course, character, aggravating/relieving factors, associated symptoms, as told.
+- pastMedicalHistory, medications (drug, dose, frequency if said), allergies, familyHistory, personalHistory (diet, appetite, sleep, bowel and bladder, smoking/alcohol/tobacco, occupation, living situation), reviewOfSystems (other symptoms mentioned or explicitly denied).
+- Record only what the Patient said. No interpretation, no diagnoses, no medical judgement in these fields. Keep anything already in the current fields unless the Patient corrects it.
+- Never write that something was "not mentioned" or "not reported": leave it out, or leave the field "". Only record a denial the Patient actually said (e.g. "No vomiting").
+- patient.age: the number of years only (e.g. "38"). patient.sex: "Male" or "Female" when clear.
+
+Rules for followUpQuestions:
+- Only when asked for (see the request). At most 3 short, plain-language questions about important history the Patient has not mentioned (e.g. regular medicines, allergies, how long it has been going on). Each in simple English (en) and simple Hindi in Devanagari (hi). Return [] when not asked for or nothing important is missing.
+
+Rules for urgent:
+- isUrgent true only if the Patient describes, happening now or very recently, one of: chest pain or pressure, severe breathlessness, signs of stroke (face drooping, arm weakness, speech trouble), heavy bleeding, fainting or seizure, severe allergic reaction, or thoughts of self-harm or suicide. reason: a few words naming it. Otherwise false and "".
+
+${SHARED_RULES}
+
+${PROBLEM_RULES}`;
 
 function knownBlock(known: Known): string {
   return (
@@ -94,6 +125,20 @@ export async function placeLeftover(note: SoapNote, leftover: string, known: Kno
     `<current_soap_note>\n${JSON.stringify(note, null, 2)}\n</current_soap_note>\n\n${knownBlock(known)}\n\n` +
     `<leftover>\n${leftover}\n</leftover>`;
   return generate(LEFTOVER_SYSTEM, contents, LeftoverResultSchema);
+}
+
+export async function structureNarration(
+  current: Pick<SoapNote, "patient" | "subjective">,
+  transcript: string[],
+  askFollowUps: boolean,
+  known: Known,
+): Promise<NarrationResult> {
+  const said = transcript.map((t, i) => (i === 0 ? `Narration: ${t}` : `Answers to Follow-up Questions: ${t}`)).join("\n\n");
+  const contents =
+    `<current>\n${JSON.stringify(current, null, 2)}\n</current>\n\n${knownBlock(known)}\n\n` +
+    `<patient_said>\n${said}\n</patient_said>\n\n` +
+    `<request>${askFollowUps ? "Ask Follow-up Questions if important history is missing." : "Do not ask Follow-up Questions; return []."}</request>`;
+  return generate(NARRATION_SYSTEM, contents, NarrationResultSchema);
 }
 
 export async function reviewNote(note: SoapNote, known: Known): Promise<ReviewResult> {

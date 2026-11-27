@@ -7,7 +7,7 @@ import type { SoapNote } from "@/domain/soap";
 
 /** All WisprMD data lives in this browser only (synthetic data, single Clinician). */
 export type State = {
-  version: 2;
+  version: 3;
   clinician: Clinician;
   /** The Clinician's Learned Cues and Locked Terms, shared across every Consultation. */
   memory: Memory;
@@ -25,10 +25,10 @@ function load(): State {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as State | V1State;
-      if (parsed.version === 2) return (cache = parsed);
-      if (parsed.version === 1) {
-        cache = migrateV1(parsed);
+      const parsed = JSON.parse(raw) as State | V2State | V1State;
+      if (parsed.version === 3) return (cache = parsed);
+      if (parsed.version === 1 || parsed.version === 2) {
+        cache = migrateV2(parsed.version === 1 ? migrateV1(parsed) : parsed);
         localStorage.setItem(KEY, JSON.stringify(cache));
         return cache;
       }
@@ -121,10 +121,15 @@ export function saveConsultation(next: Consultation) {
     patients: s.patients.map((p) => (p.id === next.patientId ? withDemographics(p, next.note) : p)),
     cases: s.cases.map((k) =>
       k.id === next.caseId && next.note.subjective.chiefComplaint.trim()
-        ? { ...k, title: next.note.subjective.chiefComplaint.trim() }
+        ? { ...k, title: caseTitle(next.note.subjective.chiefComplaint) }
         : k,
     ),
   }));
+}
+
+/** The chief complaint without the Patient's quoted words, which would make titles too long. */
+function caseTitle(chiefComplaint: string): string {
+  return chiefComplaint.replace(/\s*\(“[^”]*”\)\s*$/, "").trim();
 }
 
 function withDemographics(p: Patient, note: SoapNote): Patient {
@@ -177,7 +182,31 @@ type V1State = Omit<State, "version" | "memory" | "consultations"> & {
   consultations: (Omit<Consultation, "fieldSources" | "keptWording" | "aiCalls" | "reviewedNote"> & Partial<Consultation>)[];
 };
 
-function migrateV1(old: V1State): State {
+type V2State = Omit<State, "version"> & { version: 2 };
+
+/** v3 renamed Social history to Personal history. */
+function migrateV2(old: V2State): State {
+  const rename = (note: SoapNote): SoapNote => {
+    const { socialHistory, ...subjective } = note.subjective as SoapNote["subjective"] & { socialHistory?: string };
+    return { ...note, subjective: { ...subjective, personalHistory: subjective.personalHistory ?? socialHistory ?? "" } };
+  };
+  const learnedCues = old.memory.learnedCues.map((q) =>
+    (q.field as string) === "subjective.socialHistory" ? { ...q, field: "subjective.personalHistory" as const } : q,
+  );
+  return {
+    ...old,
+    version: 3,
+    memory: { ...old.memory, learnedCues },
+    consultations: old.consultations.map((c) => {
+      const sources = { ...c.fieldSources } as Record<string, unknown>;
+      if (sources["subjective.socialHistory"]) sources["subjective.personalHistory"] = sources["subjective.socialHistory"];
+      delete sources["subjective.socialHistory"];
+      return { ...c, note: rename(c.note), fieldSources: sources as Consultation["fieldSources"] };
+    }),
+  };
+}
+
+function migrateV1(old: V1State): V2State {
   return {
     ...old,
     version: 2,
@@ -216,7 +245,7 @@ function seed(): State {
         medications: "None; no inhalers.",
         allergies: "NKDA. Dust triggers sneezing.",
         familyHistory: "",
-        socialHistory: "",
+        personalHistory: "",
         reviewOfSystems: "",
       },
       objective: { vitals: "SpO2 97%. Peak flow 320 L/min.", examination: "Scattered expiratory wheeze bilaterally.", investigations: "" },
@@ -243,7 +272,7 @@ function seed(): State {
         medications: "None.",
         allergies: "NKDA.",
         familyHistory: "",
-        socialHistory: "Ex-smoker.",
+        personalHistory: "Ex-smoker.",
         reviewOfSystems: "",
       },
       objective: { vitals: "BP 162/98, repeat 158/96.", examination: "Fundi normal.", investigations: "" },
@@ -256,7 +285,7 @@ function seed(): State {
   };
 
   return {
-    version: 2,
+    version: 3,
     clinician,
     memory: emptyMemory(),
     patients: [meera, vikram, anita],
