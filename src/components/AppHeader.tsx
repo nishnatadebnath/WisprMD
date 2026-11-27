@@ -27,6 +27,9 @@ export function AppHeader() {
         </Link>
         {state && (
           <div className="flex items-center gap-6 text-sm">
+            <Link href="/analytics" className="text-ink-2 transition-colors duration-150 hover:text-ink">
+              Analytics
+            </Link>
             <Link href="/memory" className="text-ink-2 transition-colors duration-150 hover:text-ink">
               Memory
               {remembered > 0 && <span className="figures ml-2 font-mono text-xs text-ink-3">{remembered}</span>}

@@ -71,6 +71,8 @@ export type Consultation = {
   narration?: Narration;
   /** Suggestions for the Clinician only; cleared from view at Sign-off. */
   possibleProblems?: PossibleProblem[];
+  /** When each Clinician action happened (ISO), for Active Time. Absent on Consultations from before analytics. */
+  activity?: string[];
   note: SoapNote;
   /** Who last wrote each field: the parser (the Clinician's words), the AI, or typing. */
   fieldSources: Partial<Record<FieldPath, FieldSource>>;

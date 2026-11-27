@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { newConsultation, type Case, type Clinician, type Consultation, type Patient } from "@/domain/consultation";
+import type { AnalyticsSettings } from "@/domain/analytics";
 import { emptyMemory, type Memory } from "@/domain/memory";
 import type { SoapNote } from "@/domain/soap";
 
@@ -11,6 +12,8 @@ export type State = {
   clinician: Clinician;
   /** The Clinician's Learned Cues and Locked Terms, shared across every Consultation. */
   memory: Memory;
+  /** Typing speed and the demo-data switch for the Analytics page (defaults when absent). */
+  analytics?: AnalyticsSettings;
   patients: Patient[];
   cases: Case[];
   consultations: Consultation[];
@@ -153,6 +156,10 @@ export function removeLearnedCue(phrase: string) {
 
 export function removeLockedTerm(term: string) {
   update((s) => ({ ...s, memory: { ...s.memory, lockedTerms: s.memory.lockedTerms.filter((t) => t.term !== term) } }));
+}
+
+export function setAnalyticsSettings(analytics: AnalyticsSettings) {
+  update((s) => ({ ...s, analytics }));
 }
 
 export function setClinician(clinician: Clinician) {

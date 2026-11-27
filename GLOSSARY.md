@@ -131,6 +131,24 @@ _Avoid_: Diagnosis, differential, prediction
 The Clinician's act of dealing with a Red Flag, either by addressing it in the SOAP Note or by dismissing it. Every Red Flag must be Acknowledged before Sign-off; Gaps need not be.
 _Avoid_: Clear, resolve, accept
 
+## Analytics
+
+**Active Time**:
+The Clinician's own working time on a Consultation: the time between their actions up to Sign-off, leaving out any gap longer than 2 minutes and all Patient Narration time.
+_Avoid_: Duration, visit time, consultation time
+
+**Typing Estimate**:
+How long the final SOAP Note would have taken to type: its words divided by a typing speed (default 40 words per minute).
+_Avoid_: Baseline, manual time
+
+**Time Saved**:
+The Typing Estimate minus the Active Time for a Signed Consultation. An estimate, always shown with its formula.
+_Avoid_: Efficiency, productivity gain
+
+**Learning Curve**:
+AI calls per Consultation over time, shown against the number of Learned Cues, to show the parser needing the AI less as it learns how the Clinician speaks.
+_Avoid_: Trend, improvement
+
 **Patient Summary** _(later)_:
 A plain-language version of the SOAP Note written for the Patient.
 _Avoid_: Discharge note, handout

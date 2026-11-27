@@ -26,6 +26,7 @@ import {
   type RedFlag,
   type ReviewResult,
 } from "@/domain/consultation";
+import { DEFAULT_WPM, formatDuration, recordActivity, recordBreak, timeFigures } from "@/domain/analytics";
 import { describeOutcome, handleGuidedPhrase, setGuided } from "@/domain/guided";
 import { learnFromLeftover } from "@/domain/memory";
 import { parseDictation } from "@/domain/parser";
@@ -63,10 +64,17 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
 
   /** Always act on the stored Consultation: it may have changed while an AI call was in flight. */
   const latest = () => getConsultation(c.id) ?? c;
+  /** Saves a change the Clinician made, stamping the action for Active Time. */
+  const saveC = (next: Consultation) => saveConsultation(recordActivity(next, new Date().toISOString()));
+  /** Dictating or typing (in the box or a field) is Clinician time too: stamped at most every 10 seconds. */
+  const stampTyping = () => {
+    const last = latest().activity?.at(-1)?.replace(/^break:/, "");
+    if (!signed && (!last || Date.now() - Date.parse(last) > 10_000)) saveC(latest());
+  };
 
   function doSignOff() {
     try {
-      saveConsultation(signOff(latest(), state.clinician, new Date().toISOString()));
+      saveC(signOff(latest(), state.clinician, new Date().toISOString()));
       setConfirming(false);
       setToast({ kind: "success", message: `Signed by ${state.clinician.name}.` });
     } catch (e) {
@@ -83,12 +91,13 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
     const reviewCanHelp = needsReview(current) && current.status !== "signed" && hasContent(current);
     if (early && !reviewCanHelp) return setToast({ kind: "error", message: early });
     if (needsReview(current)) {
+      saveC(current);
       setPending("reviewing");
       try {
         const sent = current.note;
         const result = (await postJson("/api/review", { note: sent, ...knownItems(current, getState()) })) as ReviewResult;
         current = applyReview(latest(), sent, result);
-        saveConsultation(current);
+        saveC(current);
       } catch (e) {
         return setToast({ kind: "error", message: `Review failed: ${(e as Error).message}` });
       } finally {
@@ -127,7 +136,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           if (!gap && guidedOn) return setToast({ kind: "error", message: `No open Gap matches “${command.target}”` });
           if (!gap) break;
           setText("");
-          saveConsultation(dismissGap(latest(), gap.key));
+          saveC(dismissGap(latest(), gap.key));
           return setToast({ kind: "info", message: `Skipped: ${gap.question}` });
         }
         case "dismissFlag": {
@@ -135,7 +144,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           const flag = bestMatch(command.target, open, (f) => `${f.title} ${f.key.replace(/-/g, " ")} ${f.reason}`);
           if (!flag) break;
           setText("");
-          saveConsultation(dismissRedFlag(latest(), flag.key));
+          saveC(dismissRedFlag(latest(), flag.key));
           return setToast({ kind: "info", message: `Red Flag dismissed: ${flag.title}` });
         }
         case "addProblem": {
@@ -144,7 +153,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           // Most of the problem's name must be said, so "add fever medicine" never accepts "Dengue fever".
           if (!problem || !saysMostOf(command.target, problem.name)) break;
           setText("");
-          saveConsultation(acceptProblem(latest(), problem.key));
+          saveC(acceptProblem(latest(), problem.key));
           return setToast({ kind: "success", message: `Added to assessment: ${problem.name}` });
         }
       }
@@ -156,7 +165,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
     // Guided Session: the phrase goes, verbatim, into the Current Field. No AI call.
     const guided = handleGuidedPhrase(latest(), input, getState().memory.learnedCues);
     if (guided) {
-      saveConsultation(guided.consultation);
+      saveC(guided.consultation);
       setText("");
       return setToast({ kind: "info", message: describeOutcome(guided.outcome) });
     }
@@ -165,7 +174,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
     const before = latest();
     const parsed = parseDictation(input, before.note, getState().memory.learnedCues);
     const afterParse = applyParsed(before, input, parsed);
-    saveConsultation(afterParse);
+    saveC(afterParse);
     setText("");
     const placedHere = new Set(parsed.placements.map((p) => p.path)).size;
     if (!parsed.leftover) {
@@ -182,7 +191,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
       })) as LeftoverResult;
       const mem = getState().memory;
       const next = applyLeftoverResult(latest(), before.note, result, mem.lockedTerms);
-      saveConsultation(next);
+      saveC(next);
       const { memory, learned } = learnFromLeftover(mem, parsed.leftover, result, new Date().toISOString());
       if (learned.cues.length || learned.terms.length) setMemory(memory);
       const parts = [
@@ -206,6 +215,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
   function onChange(value: string) {
     const grew = value.length - text.length;
     setText(value);
+    stampTyping();
     // Wispr Flow inserts a whole phrase at once; only then act on spoken triggers and commands,
     // so hand typing never submits mid-sentence (typists use ⌘/Ctrl + Enter).
     if (guidedOn) {
@@ -242,7 +252,8 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-card px-3 text-sm transition-colors duration-150 hover:bg-raised"
             title="Let the Patient tell their story on this device before you start. Your PIN brings you back."
             onClick={() => {
-              saveConsultation(startNarration(latest()));
+              // The Patient's narration is never Clinician time: the gap after handing over does not count.
+              saveConsultation(recordBreak(startNarration(latest()), new Date().toISOString()));
               router.push(`/narrate/${c.id}`);
             }}
           >
@@ -277,7 +288,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
                   on={guidedOn}
                   disabled={signed || !!pending}
                   onToggle={() => {
-                    saveConsultation(setGuided(latest(), !guidedOn));
+                    saveC(setGuided(latest(), !guidedOn));
                     inputRef.current?.focus();
                   }}
                 />
@@ -395,7 +406,9 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           pending={pending}
           currentField={currentField}
           guidedOn={guidedOn}
-          onEdit={(path, value) => saveConsultation(editField(latest(), path, value))}
+          wpm={state.analytics?.wpm ?? DEFAULT_WPM}
+          onTyping={stampTyping}
+          onEdit={(path, value) => saveC(editField(latest(), path, value))}
         />
 
         {/* ---- Guidance ---- */}
@@ -410,17 +423,17 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             onConfirm={doSignOff}
             clinicianName={state.clinician.name}
           />
-          <RedFlagsPanel flags={c.redFlags} locked={signed} onDismiss={(k) => saveConsultation(dismissRedFlag(latest(), k))} />
+          <RedFlagsPanel flags={c.redFlags} locked={signed} onDismiss={(k) => saveC(dismissRedFlag(latest(), k))} />
           <ProblemsPanel
             problems={signed ? [] : (c.possibleProblems ?? [])}
             accepted={c.note.assessment.impression}
-            onAccept={(key) => saveConsultation(acceptProblem(latest(), key))}
+            onAccept={(key) => saveC(acceptProblem(latest(), key))}
           />
           <GapsPanel
             gaps={gaps}
             locked={signed}
             hasDictation={hasContent(c)}
-            onSkip={(k) => saveConsultation(dismissGap(latest(), k))}
+            onSkip={(k) => saveC(dismissGap(latest(), k))}
           />
         </aside>
       </div>
@@ -479,12 +492,16 @@ function SoapNoteView({
   pending,
   currentField,
   guidedOn,
+  wpm,
+  onTyping,
   onEdit,
 }: {
   c: Consultation;
   pending: null | "structuring" | "reviewing";
   currentField: FieldPath | null;
   guidedOn: boolean;
+  wpm: number;
+  onTyping: () => void;
   onEdit: (path: FieldPath, value: string) => void;
 }) {
   const signed = c.status === "signed";
@@ -542,7 +559,7 @@ function SoapNoteView({
         <>
           <div className="space-y-6">
             {SECTIONS.map((s) => (
-              <SectionBlock key={s.key} section={s} c={c} locked={signed} currentField={currentField} onEdit={onEdit} />
+              <SectionBlock key={s.key} section={s} c={c} locked={signed} currentField={currentField} onTyping={onTyping} onEdit={onEdit} />
             ))}
           </div>
           <MarkLegend className="no-print mt-6 border-t border-line pt-4" />
@@ -556,6 +573,7 @@ function SoapNoteView({
             Signed by <span className="font-medium text-ink">{c.signedBy?.name}</span>, {c.signedBy?.role}
             <span className="figures font-mono text-xs text-ink-3">{new Date(c.signedAt!).toLocaleString()}</span>
           </div>
+          <TimeStrip c={c} wpm={wpm} />
           {c.redFlags.length > 0 && (
             <ul className="mt-2 space-y-0.5 pl-6 text-xs text-ink-3">
               {c.redFlags.map((f) => (
@@ -602,12 +620,14 @@ function SectionBlock({
   c,
   locked,
   currentField,
+  onTyping,
   onEdit,
 }: {
   section: { key: SectionKey; title: string; letter?: string };
   c: Consultation;
   locked: boolean;
   currentField: FieldPath | null;
+  onTyping: () => void;
   onEdit: (path: FieldPath, value: string) => void;
 }) {
   const fields = Object.entries(c.note[section.key]) as [string, string][];
@@ -662,7 +682,7 @@ function SectionBlock({
                           : undefined
                 }
               >
-                <EditableField value={value} locked={locked} figures={figures} onSave={(v) => onEdit(path, v)} />
+                <EditableField value={value} locked={locked} figures={figures} onTyping={onTyping} onSave={(v) => onEdit(path, v)} />
               </dd>
             </div>
           );
@@ -676,11 +696,13 @@ function EditableField({
   value,
   locked,
   figures,
+  onTyping,
   onSave,
 }: {
   value: string;
   locked: boolean;
   figures: boolean;
+  onTyping: () => void;
   onSave: (v: string) => void;
 }) {
   const [draft, setDraft] = useState(value);
@@ -693,7 +715,10 @@ function EditableField({
   return (
     <textarea
       value={draft}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onTyping();
+      }}
       onBlur={() => draft !== value && onSave(draft)}
       rows={1}
       placeholder="Not covered yet"
@@ -886,7 +911,7 @@ function GuidedSwitch({ on, disabled, onToggle }: { on: boolean; disabled: boole
     >
       <span className={`relative h-4 w-7 rounded-full transition-colors duration-150 ${on ? "bg-accent" : "bg-line-strong"}`}>
         <span
-          className={`absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-150 ${on ? "translate-x-3.5" : "translate-x-0.5"}`}
+          className={`absolute left-0 top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform duration-150 ${on ? "translate-x-3.5" : "translate-x-0.5"}`}
         />
       </span>
       Guided
@@ -972,5 +997,29 @@ function ProblemsPanel({
       </ul>
       <p className="mt-3 text-xs text-ink-3">Or say “add” and the problem name</p>
     </Panel>
+  );
+}
+
+/** Time Saved for a Signed note, always with its formula one hover away. */
+function TimeStrip({ c, wpm }: { c: Consultation; wpm: number }) {
+  const t = timeFigures(c, wpm);
+  const calls = `${c.aiCalls} AI ${c.aiCalls === 1 ? "call" : "calls"}`;
+  const formula = `Typing estimate: ${t.words} words ÷ ${wpm} wpm = ${formatDuration(t.typingMs)}. Active time: your actions, gaps over 2 min and patient narration left out.`;
+  return (
+    <p className="figures mt-2 pl-6 font-mono text-xs text-ink-2" title={formula}>
+      {t.measured ? (
+        <>
+          {formatDuration(t.activeMs)} active ·{" "}
+          {t.savedMs >= 0 ? (
+            <span className="text-positive">about {formatDuration(t.savedMs)} typing saved</span>
+          ) : (
+            <span>took {formatDuration(t.savedMs)} longer than typing</span>
+          )}{" "}
+          · {calls}
+        </>
+      ) : (
+        <>Time not measured (signed before analytics) · {calls}</>
+      )}
+    </p>
   );
 }
