@@ -1,0 +1,70 @@
+# WisprMD
+
+A voice-first tool for clinicians: the Clinician speaks naturally about a Patient, and the spoken account becomes a structured, editable SOAP Note.
+
+## People
+
+**Clinician**:
+The healthcare practitioner who conducts the Consultation and speaks the Dictation. The only user of the app.
+_Avoid_: Doctor, provider, user, practitioner
+
+**Patient**:
+The person whose health is being recorded. Never uses the app directly.
+_Avoid_: Client, case (a Patient is not a Case)
+
+## Clinical record
+
+**Case**:
+One illness episode for a Patient, from first Consultation to resolution. A Patient can have many Cases.
+_Avoid_: Record, file, chart
+
+**Consultation**:
+A single sitting between Clinician and Patient within a Case. Each Consultation produces one SOAP Note.
+_Avoid_: Visit, appointment, encounter, session
+
+**Case-taking**:
+The act of gathering a Patient's history and findings during a Consultation and recording them as a SOAP Note.
+_Avoid_: History-taking, intake
+
+**SOAP Note**:
+The structured record of one Consultation, in four Sections: Subjective, Objective, Assessment, Plan.
+_Avoid_: Case notes, clinical note, report
+
+**Sign-off**:
+The Clinician's explicit act of approving a SOAP Note as their own. Before Sign-off a SOAP Note is a **Draft**; after it, it is **Signed**.
+_Avoid_: Approve, finalize, submit, sign up
+
+**Addendum** _(later)_:
+A dated note attached to a Signed SOAP Note to add or correct information after Sign-off, since a Signed SOAP Note itself never changes.
+_Avoid_: Edit, revision
+
+**Section**:
+One of the four parts of a SOAP Note. **Subjective**: what the Patient reports (complaint, history, medications, allergies). **Objective**: what the Clinician observes or measures (vitals, exam findings). **Assessment**: the Clinician's diagnosis or impression. **Plan**: the Clinician's next steps (treatment, tests, follow-up).
+
+## Voice
+
+**Dictation**:
+Free, natural speech by the Clinician that is captured as text. It is the "before" that the SOAP Note is built from.
+_Avoid_: Transcript, recording, input
+
+**Voice Correction**:
+A spoken instruction that changes something already in the SOAP Note (e.g. "onset was two weeks ago, not three days").
+_Avoid_: Edit command, amendment
+
+## Guidance
+
+**Gap**:
+Something a complete SOAP Note should contain that the Dictation has not covered yet, shown to the Clinician as a follow-up question.
+_Avoid_: Missing field, warning, prompt
+
+**Red Flag**:
+A combination of findings in the SOAP Note that may point to an urgent or dangerous condition and that the Clinician should not miss.
+_Avoid_: Alert, warning, risk
+
+**Acknowledge**:
+The Clinician's act of dealing with a Red Flag, either by addressing it in the SOAP Note or by dismissing it. Every Red Flag must be Acknowledged before Sign-off; Gaps need not be.
+_Avoid_: Clear, resolve, accept
+
+**Patient Summary** _(later)_:
+A plain-language version of the SOAP Note written for the Patient.
+_Avoid_: Discharge note, handout

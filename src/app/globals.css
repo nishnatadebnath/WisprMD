@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+@keyframes flash {
+  from { background-color: rgb(253 224 71 / 0.7); }
+  to { background-color: rgb(254 249 195 / 0.6); }
+}
+.changed-field {
+  animation: flash 1.2s ease-out;
+  background-color: rgb(254 249 195 / 0.6);
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  .print-full { width: 100% !important; max-width: none !important; grid-column: 1 / -1 !important; }
+}
