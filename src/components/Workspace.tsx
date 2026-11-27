@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AudioLines, Check, ChevronDown, ChevronLeft, Copy, Lock, PenLine, Printer, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { MarkLegend } from "@/components/MarkLegend";
 import {
   applyLeftoverResult,
   applyParsed,
@@ -15,7 +17,6 @@ import {
   signOff,
   signOffBlocker,
   type Consultation,
-  type FieldSource,
   type Gap,
   type LeftoverResult,
   type RedFlag,
@@ -185,22 +186,24 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1500px] px-6 py-6 flex-1 flex flex-col">
-      <div className="no-print flex items-center justify-between mb-4">
-        <div>
-          <Link href={patient?.name ? `/patients/${c.patientId}` : "/"} className="text-sm text-slate-500 hover:text-slate-800">
-            ← {patient?.name || "Patients"}
+    <div className="mx-auto flex w-full max-w-[1520px] flex-1 flex-col px-8 py-6">
+      <div className="no-print mb-6 flex items-end justify-between gap-6">
+        <div className="min-w-0">
+          <Link
+            href={patient?.name ? `/patients/${c.patientId}` : "/"}
+            className="inline-flex items-center gap-1 text-sm text-ink-3 transition-colors duration-150 hover:text-ink"
+          >
+            <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
+            {patient?.name || "Patients"}
           </Link>
-          <h1 className="text-xl font-semibold">
-            {kase?.title || "New consultation"}
-            <span className="ml-3 align-middle text-xs font-normal text-slate-500">
-              {new Date(c.createdAt).toLocaleString()}
-            </span>
-          </h1>
+          <h1 className="mt-1 truncate text-[28px] font-medium leading-tight">{kase?.title || "New consultation"}</h1>
+          <p className="figures mt-1 font-mono text-xs text-ink-3">
+            Consultation · {new Date(c.createdAt).toLocaleString()} · {c.aiCalls} AI {c.aiCalls === 1 ? "call" : "calls"}
+          </p>
         </div>
         {!signed && (
           <button
-            className="text-xs text-slate-400 hover:text-red-600"
+            className="shrink-0 text-xs text-ink-3 transition-colors duration-150 hover:text-danger"
             onClick={() => {
               if (confirm("Discard this Draft?")) {
                 deleteConsultation(c.id);
@@ -213,26 +216,27 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
         )}
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_minmax(0,3.5fr)] flex-1">
+      <div className="grid flex-1 items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)_minmax(0,3.5fr)]">
         {/* ---- Dictation: the "before" ---- */}
         <section className="no-print flex flex-col gap-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="font-semibold">Dictation</h2>
+          <div className="rounded-xl border border-line bg-card p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-medium">Dictation</h2>
               <div className="relative">
                 <button
-                  className="text-xs rounded-md border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-raised disabled:opacity-40"
                   disabled={signed}
                   onClick={() => setShowSamples((s) => !s)}
                 >
-                  Load sample ▾
+                  Load sample
+                  <ChevronDown size={16} strokeWidth={1.5} aria-hidden />
                 </button>
                 {showSamples && (
-                  <ul className="absolute right-0 z-10 mt-1 w-56 rounded-lg border border-slate-200 bg-white shadow-lg text-sm">
+                  <ul className="absolute right-0 z-10 mt-1 w-72 overflow-hidden rounded-xl border border-line bg-card p-1 text-sm shadow-[0_8px_24px_rgba(0,0,0,0.06)]">
                     {SAMPLE_DICTATIONS.map((s) => (
                       <li key={s.title}>
                         <button
-                          className="w-full text-left px-3 py-2 hover:bg-teal-50"
+                          className="w-full rounded-lg px-3 py-2 text-left transition-colors duration-150 hover:bg-raised"
                           onClick={() => {
                             setText(s.text);
                             setShowSamples(false);
@@ -262,34 +266,36 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
               rows={9}
               placeholder={
                 signed
-                  ? "This SOAP Note is Signed and locked."
+                  ? "This SOAP Note is Signed and locked"
                   : c.dictations.length === 0
-                    ? "Hold your Wispr Flow key and describe the consultation naturally…\n\nEnd with “generate note”, or press ⌘/Ctrl + Enter."
-                    : "Keep talking: add details, or correct anything (“actually the onset was two weeks ago”)."
+                    ? "Hold your Wispr Flow key and speak. Start sentences with section words like “chief complaint” or “allergies” and they go straight into the note.\n\nEnd with “generate note”, or press ⌘ Enter."
+                    : "Keep talking: add details, or correct something (“change allergies to sulfa drugs”)"
               }
-              className="w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-3 text-[15px] leading-relaxed focus:outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-60"
+              className="w-full resize-y rounded-lg border border-line bg-canvas p-3 text-[15px] leading-relaxed placeholder:text-ink-3 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
             />
-            <div className="mt-3 flex items-center justify-between">
-              <p className="text-xs text-slate-500">
-                Say “sign the note”, “skip allergies”, or “dismiss chest pain flag”.
+            <div className="mt-3 flex items-center justify-between gap-4">
+              <p className="text-xs leading-5 text-ink-3">
+                Say “sign the note”, “skip allergies” or “dismiss chest pain flag”
               </p>
               <button
                 onClick={() => void submit(text)}
                 disabled={!!pending || !text.trim()}
-                className="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-40"
+                className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-[background-color,transform,opacity] duration-150 ease-out hover:bg-accent-hover active:scale-[0.98] disabled:opacity-40"
               >
-                {pending === "structuring" ? "Structuring…" : pending === "reviewing" ? "Reviewing…" : c.dictations.length ? "Update note" : "Generate note"}
+                {pending === "structuring" ? "Structuring" : pending === "reviewing" ? "Reviewing" : c.dictations.length ? "Update note" : "Generate note"}
+                <Kbd>⌘↵</Kbd>
               </button>
             </div>
           </div>
 
           {c.dictations.length > 0 && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4">
-              <h3 className="text-sm font-semibold text-slate-600 mb-2">What you said</h3>
-              <ol className="space-y-3 max-h-[40vh] overflow-auto">
+            <div className="rounded-xl border border-line bg-card p-4">
+              <h3 className="mb-3 text-sm font-medium text-ink-2">What you said</h3>
+              <ol className="max-h-[40vh] space-y-3 overflow-auto">
                 {c.dictations.map((d, i) => (
-                  <li key={i} className="text-sm text-slate-600 border-l-2 border-slate-200 pl-3 whitespace-pre-wrap">
-                    {d}
+                  <li key={i} className="grid grid-cols-[20px_minmax(0,1fr)] gap-2 text-sm leading-6 text-ink-2">
+                    <span className="figures pt-px font-mono text-xs text-ink-3">{i + 1}</span>
+                    <span className="whitespace-pre-wrap">{d}</span>
                   </li>
                 ))}
               </ol>
@@ -329,8 +335,8 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
       {toast && (
         <div
           role="status"
-          className={`no-print fixed bottom-6 left-1/2 -translate-x-1/2 rounded-lg px-4 py-2.5 text-sm shadow-lg ${
-            toast.kind === "error" ? "bg-red-600 text-white" : toast.kind === "success" ? "bg-slate-900 text-white" : "bg-white text-slate-800 border"
+          className={`no-print enter fixed bottom-6 left-1/2 max-w-[640px] -translate-x-1/2 rounded-lg px-4 py-2.5 text-sm shadow-[0_8px_24px_rgba(0,0,0,0.12)] ${
+            toast.kind === "error" ? "bg-danger text-white" : toast.kind === "success" ? "bg-ink text-white" : "border border-line bg-card text-ink"
           }`}
         >
           {toast.message}
@@ -361,6 +367,12 @@ function gapText(g: Gap): string {
   return `${g.question} ${field} ${g.key.replace(/[:.\-]/g, " ")}`;
 }
 
+function Kbd({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="rounded-[4px] border border-white/25 px-1 font-mono text-[11px] leading-4 text-white/80">{children}</kbd>
+  );
+}
+
 function SoapNoteView({
   c,
   pending,
@@ -375,26 +387,20 @@ function SoapNoteView({
   const empty = c.dictations.length === 0;
 
   return (
-    <section className="print-full rounded-2xl border border-slate-200 bg-white p-5 shadow-sm relative">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="font-semibold text-lg">
-          SOAP Note{" "}
-          <span className="no-print ml-1 align-middle text-xs font-normal text-slate-500" title="AI calls in this Consultation">
-            · {c.aiCalls} AI {c.aiCalls === 1 ? "call" : "calls"}
-          </span>
-          <span
-            className={`ml-2 align-middle rounded px-2 py-0.5 text-xs font-medium ${
-              signed ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-            }`}
-          >
-            {signed ? "Signed" : "Draft"}
-          </span>
-        </h2>
+    <section className="print-full relative rounded-xl border border-line bg-card px-6 pb-6 pt-5">
+      <div className="mb-5 flex items-center justify-between gap-4">
+        <div className="flex items-baseline gap-3">
+          <h2 className="text-lg font-medium">SOAP Note</h2>
+          <StatusText signed={signed} />
+        </div>
         <div className="no-print flex gap-2">
-          <button
-            className="text-xs rounded-md border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-50"
+          <IconButton
+            icon={copied ? Check : Copy}
+            label={copied ? "Copied" : "Copy as text"}
             onClick={async () => {
-              const sig = signed ? `\n\nSigned by ${c.signedBy?.name}, ${c.signedBy?.role} on ${new Date(c.signedAt!).toLocaleString()}` : "\n\n(DRAFT – not signed)";
+              const sig = signed
+                ? `\n\nSigned by ${c.signedBy?.name}, ${c.signedBy?.role} on ${new Date(c.signedAt!).toLocaleString()}`
+                : "\n\n(DRAFT – not signed)";
               try {
                 await navigator.clipboard.writeText(soapNoteAsText(c.note) + sig);
               } catch {
@@ -404,42 +410,48 @@ function SoapNoteView({
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             }}
-          >
-            {copied ? "Copied ✓" : "Copy as text"}
-          </button>
-          <button className="text-xs rounded-md border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-50" onClick={() => window.print()}>
-            Print / PDF
-          </button>
+          />
+          <IconButton icon={Printer} label="Print or PDF" onClick={() => window.print()} />
         </div>
       </div>
 
       {pending && (
-        <div className="no-print absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/70 backdrop-blur-[1px]">
-          <div className="flex items-center gap-3 text-teal-700 font-medium">
-            <span className="h-5 w-5 animate-spin rounded-full border-2 border-teal-600 border-t-transparent" />
-            {pending === "reviewing" ? "Reviewing the note before Sign-off…" : "AI is placing the Leftover…"}
+        <div className="no-print absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-card/80">
+          <div className="flex items-center gap-3 text-sm text-ink-2">
+            <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden />
+            {pending === "reviewing" ? "Reviewing the note before Sign-off" : "Placing the Leftover"}
           </div>
         </div>
       )}
 
       {empty ? (
-        <div className="py-16 text-center text-slate-400">
-          <div className="text-4xl mb-3">🎙️</div>
-          Your structured SOAP Note appears here.
+        <div className="flex flex-col items-center py-20 text-center">
+          <AudioLines size={24} strokeWidth={1.5} className="text-ink-3" aria-hidden />
+          <p className="mt-3 text-ink-2">Your SOAP Note appears here</p>
+          <p className="mt-1 max-w-[22rem] text-sm text-ink-3">
+            Section words are placed as you said them. Only what&apos;s left goes to the AI.
+          </p>
         </div>
       ) : (
-        <div className="space-y-5">
-          {SECTIONS.map((s) => (
-            <SectionBlock key={s.key} section={s} c={c} locked={signed} onEdit={onEdit} />
-          ))}
-        </div>
+        <>
+          <div className="space-y-6">
+            {SECTIONS.map((s) => (
+              <SectionBlock key={s.key} section={s} c={c} locked={signed} onEdit={onEdit} />
+            ))}
+          </div>
+          <MarkLegend className="no-print mt-6 border-t border-line pt-4" />
+        </>
       )}
 
       {signed && (
-        <div className="mt-6 border-t pt-4 text-sm text-slate-600">
-          🔒 Signed by <strong>{c.signedBy?.name}</strong>, {c.signedBy?.role} · {new Date(c.signedAt!).toLocaleString()}
+        <div className="mt-6 border-t border-line pt-4 text-sm text-ink-2">
+          <div className="flex items-center gap-2">
+            <Lock size={16} strokeWidth={1.5} className="text-ink-3" aria-hidden />
+            Signed by <span className="font-medium text-ink">{c.signedBy?.name}</span>, {c.signedBy?.role}
+            <span className="figures font-mono text-xs text-ink-3">{new Date(c.signedAt!).toLocaleString()}</span>
+          </div>
           {c.redFlags.length > 0 && (
-            <ul className="mt-2 text-xs text-slate-500">
+            <ul className="mt-2 space-y-0.5 pl-6 text-xs text-ink-3">
               {c.redFlags.map((f) => (
                 <li key={f.key}>
                   Red Flag “{f.title}”: {f.status}
@@ -450,6 +462,32 @@ function SoapNoteView({
         </div>
       )}
     </section>
+  );
+}
+
+function StatusText({ signed }: { signed: boolean }) {
+  return signed ? (
+    <span className="flex items-center gap-1.5 text-[13px] text-positive">
+      <Lock size={14} strokeWidth={1.5} aria-hidden />
+      Signed
+    </span>
+  ) : (
+    <span className="flex items-center gap-1.5 text-[13px] text-pending">
+      <span className="h-1.5 w-1.5 rounded-full bg-pending" aria-hidden />
+      Draft
+    </span>
+  );
+}
+
+function IconButton({ icon: Icon, label, onClick }: { icon: typeof Copy; label: string; onClick: () => void }) {
+  return (
+    <button
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-raised hover:text-ink"
+      onClick={onClick}
+    >
+      <Icon size={16} strokeWidth={1.5} aria-hidden />
+      {label}
+    </button>
   );
 }
 
@@ -467,39 +505,39 @@ function SectionBlock({
   const fields = Object.entries(c.note[section.key]) as [string, string][];
   return (
     <div>
-      <h3 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
-        {section.letter && (
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-teal-600 text-white text-xs">{section.letter}</span>
-        )}
+      <h3 className="mb-1 flex items-center gap-3 text-sm text-ink-2">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-line-strong font-mono text-xs text-ink">
+          {section.letter ?? "Pt"}
+        </span>
         {section.title}
       </h3>
-      <dl className={section.key === "patient" ? "grid grid-cols-3 gap-2" : "space-y-1"}>
+      <dl className="divide-y divide-line border-y border-line">
         {fields.map(([field, value]) => {
           const path = `${section.key}.${field}` as FieldPath;
           const changed = c.lastChanged.includes(path);
           const kept = c.keptWording.includes(path);
           const source = value ? c.fieldSources[path] : undefined;
+          const mark = source === "parsed" ? "mark-parsed" : source === "ai" ? "mark-ai" : "mark-none";
+          const figures = path === "patient.age" || path === "objective.vitals";
           return (
             <div
               key={`${path}:${value}`}
-              className={`rounded-lg px-2 py-1 ${changed ? "changed-field" : ""} ${section.key === "patient" ? "" : "grid grid-cols-[10rem_1fr] gap-2"}`}
+              className={`grid grid-cols-[minmax(0,11rem)_minmax(0,1fr)] items-start gap-4 py-2 ${changed ? "changed-field" : ""}`}
             >
-              <dt className="text-xs text-slate-500 pt-1">
+              <dt className="pt-1 text-[13px] leading-5 text-ink-2">
                 {FIELD_LABELS[path]}
-                {changed && <span className="no-print ml-1 text-[10px] font-semibold text-amber-700">UPDATED</span>}
-                {source && <SourceBadge source={source} />}
+                {changed && <span className="no-print block text-xs text-accent">Updated</span>}
                 {kept && (
-                  <span className="no-print block text-[10px] text-teal-700" title="The AI tried to reword a Locked Term here">
-                    kept your wording
+                  <span className="no-print block text-xs text-accent" title="The AI tried to reword one of your Locked Terms here">
+                    Kept your wording
                   </span>
                 )}
               </dt>
-              <dd>
-                <EditableField
-                  value={value}
-                  locked={locked}
-                  onSave={(v) => onEdit(path, v)}
-                />
+              <dd
+                className={`${mark} pl-3`}
+                title={source === "parsed" ? "Your words" : source === "ai" ? "Placed by AI" : source === "typed" ? "Typed" : undefined}
+              >
+                <EditableField value={value} locked={locked} figures={figures} onSave={(v) => onEdit(path, v)} />
               </dd>
             </div>
           );
@@ -509,21 +547,23 @@ function SectionBlock({
   );
 }
 
-function SourceBadge({ source }: { source: FieldSource }) {
-  const style =
-    source === "parsed"
-      ? "bg-teal-50 text-teal-700 border-teal-200"
-      : source === "ai"
-        ? "bg-violet-50 text-violet-700 border-violet-200"
-        : "bg-slate-50 text-slate-500 border-slate-200";
-  const label = source === "parsed" ? "your words" : source === "ai" ? "AI" : "typed";
-  return <span className={`no-print ml-1 rounded border px-1 text-[9px] font-medium uppercase tracking-wide ${style}`}>{label}</span>;
-}
-
-function EditableField({ value, locked, onSave }: { value: string; locked: boolean; onSave: (v: string) => void }) {
+function EditableField({
+  value,
+  locked,
+  figures,
+  onSave,
+}: {
+  value: string;
+  locked: boolean;
+  figures: boolean;
+  onSave: (v: string) => void;
+}) {
   const [draft, setDraft] = useState(value);
+  const type = figures ? "figures font-mono text-[13px]" : "text-sm";
   if (locked) {
-    return <p className={`text-sm whitespace-pre-wrap py-1 ${value ? "" : "text-slate-300 italic"}`}>{value || "Not recorded"}</p>;
+    return (
+      <p className={`whitespace-pre-wrap py-1 leading-6 ${value ? type : "text-sm text-ink-3"}`}>{value || "Not recorded"}</p>
+    );
   }
   return (
     <textarea
@@ -532,9 +572,19 @@ function EditableField({ value, locked, onSave }: { value: string; locked: boole
       onBlur={() => draft !== value && onSave(draft)}
       rows={1}
       placeholder="Not covered yet"
-      className="[field-sizing:content] w-full resize-none bg-transparent text-sm py-1 placeholder:text-slate-300 placeholder:italic focus:outline-none focus:bg-slate-50 rounded"
+      className={`[field-sizing:content] w-full resize-none rounded-md bg-transparent py-1 leading-6 placeholder:text-ink-3/70 transition-colors duration-150 focus:bg-raised focus:outline-none ${type}`}
     />
   );
+}
+
+function Panel({ children, tone = "plain" }: { children: React.ReactNode; tone?: "plain" | "danger" | "positive" | "accent" }) {
+  const tones = {
+    plain: "border-line bg-card",
+    danger: "border-danger/25 bg-card",
+    positive: "border-positive/25 bg-card",
+    accent: "border-accent/40 bg-accent-soft",
+  };
+  return <div className={`rounded-xl border p-4 ${tones[tone]}`}>{children}</div>;
 }
 
 function SignOffPanel(props: {
@@ -550,86 +600,103 @@ function SignOffPanel(props: {
   const { c, blocker, confirming } = props;
   if (c.status === "signed") {
     return (
-      <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
-        <div className="font-semibold">🔒 Signed</div>
-        <div>
-          {c.signedBy?.name} · {new Date(c.signedAt!).toLocaleString()}
+      <Panel tone="positive">
+        <div className="flex items-center gap-2 font-medium text-positive">
+          <Lock size={16} strokeWidth={1.5} aria-hidden />
+          Signed
         </div>
-        <div className="mt-1 text-xs text-emerald-700">Signed SOAP Notes are locked.</div>
-      </div>
+        <p className="mt-1 text-sm text-ink-2">{c.signedBy?.name}</p>
+        <p className="figures font-mono text-xs text-ink-3">{new Date(c.signedAt!).toLocaleString()}</p>
+        <p className="mt-2 text-xs text-ink-3">Signed SOAP Notes are locked</p>
+      </Panel>
     );
   }
   if (confirming) {
     return (
-      <div className="rounded-2xl border-2 border-teal-500 bg-teal-50 p-4 text-sm">
-        <div className="font-semibold text-teal-900">Sign off as {props.clinicianName}?</div>
-        <p className="text-teal-800 mt-1">Say “confirm”, or click below. The SOAP Note will be locked.</p>
-        <div className="mt-3 flex gap-2">
-          <button onClick={props.onConfirm} className="rounded-lg bg-teal-600 px-3 py-1.5 text-white font-medium hover:bg-teal-700">
+      <Panel tone="accent">
+        <div className="font-medium">Sign off as {props.clinicianName}?</div>
+        <p className="mt-1 text-sm text-ink-2">Say “confirm” or click below. The SOAP Note will be locked.</p>
+        <div className="mt-4 flex gap-2">
+          <button
+            onClick={props.onConfirm}
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-accent px-3 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-[background-color,transform] duration-150 hover:bg-accent-hover active:scale-[0.98]"
+          >
+            <PenLine size={16} strokeWidth={1.5} aria-hidden />
             Confirm Sign-off
           </button>
-          <button onClick={props.onCancel} className="rounded-lg border px-3 py-1.5 text-slate-700 hover:bg-white">
+          <button
+            onClick={props.onCancel}
+            className="h-9 rounded-lg border border-line bg-card px-3 text-sm text-ink-2 transition-colors duration-150 hover:text-ink"
+          >
             Cancel
           </button>
         </div>
-      </div>
+      </Panel>
     );
   }
+  const reviewCanHelp = needsReview(c) && c.dictations.length > 0;
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+    <Panel>
       <button
         onClick={props.onStart}
-        disabled={!!blocker && !needsReview(c)}
-        className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:bg-slate-300"
+        disabled={!!blocker && !reviewCanHelp}
+        className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-card text-sm font-medium transition-[background-color,transform,opacity] duration-150 hover:bg-raised active:scale-[0.98] disabled:opacity-40"
       >
-        {props.reviewing ? "Reviewing…" : "Sign off"}
+        <PenLine size={16} strokeWidth={1.5} aria-hidden />
+        {props.reviewing ? "Reviewing" : "Sign off"}
       </button>
-      <p className="mt-2 text-xs text-slate-500">
-        {blocker && needsReview(c) && c.dictations.length > 0
-          ? `${blocker} Once your plan deals with it, sign again: the Review re-checks.`
+      <p className="mt-3 text-xs leading-5 text-ink-3">
+        {blocker && reviewCanHelp
+          ? `${blocker} Once your plan deals with it, sign again and the Review re-checks.`
           : (blocker ??
             (needsReview(c)
               ? "A quick AI Review checks for Red Flags first. Or say “sign the note”."
-              : "Reviewed. Or say “sign the note”."))}
+              : "Reviewed. Say “sign the note” to finish."))}
       </p>
-    </div>
+    </Panel>
   );
 }
 
 function RedFlagsPanel({ flags, locked, onDismiss }: { flags: RedFlag[]; locked: boolean; onDismiss: (key: string) => void }) {
   if (flags.length === 0) return null;
+  const open = flags.some((f) => f.status === "open");
   return (
-    <div className="rounded-2xl border border-red-200 bg-white p-4">
-      <h2 className="font-semibold text-red-700 mb-2">⚠ Red Flags</h2>
-      <ul className="space-y-2">
+    <Panel tone={open ? "danger" : "plain"}>
+      <h2 className={`mb-3 flex items-center gap-2 font-medium ${open ? "text-danger" : ""}`}>
+        <TriangleAlert size={16} strokeWidth={1.5} aria-hidden />
+        Red Flags
+      </h2>
+      <ul className="space-y-3">
         {flags.map((f) => (
-          <li
-            key={f.key}
-            className={`rounded-lg p-3 text-sm ${f.status === "open" ? "bg-red-50 border border-red-200" : "bg-slate-50 text-slate-500"}`}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <span className={`font-medium ${f.status === "open" ? "text-red-800" : "line-through"}`}>{f.title}</span>
-              <span
-                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                  f.status === "open" ? "bg-red-600 text-white" : f.status === "addressed" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
-                }`}
-              >
-                {f.status}
-              </span>
+          <li key={f.key} className={`rounded-lg p-3 text-sm ${f.status === "open" ? "bg-danger-soft" : "bg-raised"}`}>
+            <div className="flex items-start justify-between gap-3">
+              <span className={`font-medium ${f.status === "open" ? "text-ink" : "text-ink-2"}`}>{f.title}</span>
+              <FlagStatus status={f.status} />
             </div>
-            <p className="mt-1 text-xs">{f.reason}</p>
+            <p className="mt-1 text-[13px] leading-5 text-ink-2">{f.reason}</p>
             {f.status === "open" && !locked && (
-              <div className="mt-2 flex gap-3 text-xs">
-                <span className="text-red-700">Address it in the plan, or</span>
-                <button className="underline text-slate-600 hover:text-slate-900" onClick={() => onDismiss(f.key)}>
+              <p className="mt-2 text-xs text-ink-3">
+                Address it in the plan, or{" "}
+                <button className="text-ink-2 underline underline-offset-2 transition-colors duration-150 hover:text-ink" onClick={() => onDismiss(f.key)}>
                   dismiss
                 </button>
-              </div>
+              </p>
             )}
           </li>
         ))}
       </ul>
-    </div>
+    </Panel>
+  );
+}
+
+function FlagStatus({ status }: { status: RedFlag["status"] }) {
+  const style = { open: "text-danger", addressed: "text-positive", dismissed: "text-ink-3" }[status];
+  const dot = { open: "bg-danger", addressed: "bg-positive", dismissed: "bg-ink-3" }[status];
+  return (
+    <span className={`flex shrink-0 items-center gap-1.5 text-xs ${style}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden />
+      {status[0].toUpperCase() + status.slice(1)}
+    </span>
   );
 }
 
@@ -646,26 +713,33 @@ function GapsPanel({
 }) {
   if (!hasDictation || locked) return null;
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-      <h2 className="font-semibold mb-1">Gaps</h2>
-      <p className="text-xs text-slate-500 mb-3">Still to ask or record. Just keep dictating; these close on their own.</p>
+    <Panel>
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 className="font-medium">Gaps</h2>
+        <span className="figures font-mono text-xs text-ink-3">{gaps.length} open</span>
+      </div>
       {gaps.length === 0 ? (
-        <p className="text-sm text-emerald-700">✓ No open Gaps.</p>
+        <p className="flex items-center gap-2 text-sm text-positive">
+          <Check size={16} strokeWidth={1.5} aria-hidden />
+          No open Gaps
+        </p>
       ) : (
-        <ul className="space-y-1.5">
+        <ul className="space-y-2">
           {gaps.map((g) => (
-            <li key={g.key} className="group flex items-start justify-between gap-2 text-sm">
-              <span className="flex items-start gap-2">
-                <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${g.source === "ai" ? "bg-teal-500" : "bg-slate-400"}`} />
-                {g.question}
-              </span>
-              <button className="shrink-0 text-xs text-slate-300 group-hover:text-slate-500 hover:!text-slate-800 focus:text-slate-800" onClick={() => onSkip(g.key)}>
-                skip
+            <li key={g.key} className="group grid grid-cols-[12px_minmax(0,1fr)_auto] items-start gap-2 text-sm leading-5">
+              <span className="mt-2 h-1 w-1 rounded-full bg-ink-3" aria-hidden />
+              <span className="text-ink-2">{g.question}</span>
+              <button
+                className="text-xs text-ink-3 transition-colors duration-150 hover:text-ink focus:text-ink"
+                onClick={() => onSkip(g.key)}
+              >
+                Skip
               </button>
             </li>
           ))}
         </ul>
       )}
-    </div>
+      <p className="mt-3 text-xs text-ink-3">Keep dictating and these close on their own</p>
+    </Panel>
   );
 }

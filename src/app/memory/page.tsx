@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronLeft, X } from "lucide-react";
 import Link from "next/link";
 import { builtInCues } from "@/domain/parser";
 import { FIELD_LABELS } from "@/domain/soap";
@@ -12,32 +13,35 @@ export default function MemoryPage() {
   const builtIn = builtInCues();
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-6 py-10">
-      <Link href="/" className="text-sm text-slate-500 hover:text-slate-800">← Patients</Link>
-      <h1 className="mt-3 text-2xl font-semibold">Memory</h1>
-      <p className="mt-1 text-slate-600 max-w-2xl">
+    <div className="mx-auto w-full max-w-[960px] px-8 pb-24 pt-8">
+      <Link href="/" className="inline-flex items-center gap-1 text-sm text-ink-3 transition-colors duration-150 hover:text-ink">
+        <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
+        Patients
+      </Link>
+      <h1 className="mt-2 text-[32px] font-medium leading-tight">Memory</h1>
+      <p className="mt-2 max-w-[40rem] text-ink-2">
         What WisprMD has learned about how {state.clinician.name} speaks. The app only ever adds to this list and never
         changes an entry on its own; only you can remove one.
       </p>
 
-      <section className="mt-8">
-        <h2 className="font-semibold">Learned Cues <span className="text-slate-400 font-normal">({learnedCues.length})</span></h2>
-        <p className="text-sm text-slate-500 mb-3">
+      <section className="mt-10">
+        <h2 className="flex items-baseline gap-2 font-medium">Learned Cues <span className="figures font-mono text-xs font-normal text-ink-3">{learnedCues.length}</span></h2>
+        <p className="mb-3 mt-1 text-sm text-ink-2">
           Your own lead-in phrases. Next time you say one, the words after it go straight into that field, with no AI call.
         </p>
         {learnedCues.length === 0 ? (
-          <Empty>Nothing learned yet. Dictate naturally and the AI will pick up your phrasing.</Empty>
+          <Empty>Nothing learned yet. Dictate naturally and the AI picks up your phrasing</Empty>
         ) : (
-          <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-card">
             {learnedCues.map((c) => (
-              <li key={c.phrase} className="flex items-start justify-between gap-4 px-4 py-3">
+              <li key={c.phrase} className="flex items-start justify-between gap-4 px-5 py-3">
                 <div>
                   <div>
                     <span className="font-medium">“{c.phrase}”</span>
-                    <span className="text-slate-400"> → </span>
-                    <span className="text-teal-700">{FIELD_LABELS[c.field]}</span>
+                    <span className="text-ink-3"> → </span>
+                    <span className="text-accent">{FIELD_LABELS[c.field]}</span>
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5">
+                  <div className="mt-1 text-xs leading-5 text-ink-3">
                     Learned {new Date(c.learnedAt).toLocaleString()} from: “{c.example}”
                   </div>
                 </div>
@@ -48,26 +52,26 @@ export default function MemoryPage() {
         )}
       </section>
 
-      <section className="mt-8">
-        <h2 className="font-semibold">Locked Terms <span className="text-slate-400 font-normal">({lockedTerms.length})</span></h2>
-        <p className="text-sm text-slate-500 mb-3">Your clinical words. The AI is never allowed to reword them in a note.</p>
+      <section className="mt-10">
+        <h2 className="flex items-baseline gap-2 font-medium">Locked Terms <span className="figures font-mono text-xs font-normal text-ink-3">{lockedTerms.length}</span></h2>
+        <p className="mb-3 mt-1 text-sm text-ink-2">Your clinical words. The AI is never allowed to reword them in a note.</p>
         {lockedTerms.length === 0 ? (
-          <Empty>No Locked Terms yet.</Empty>
+          <Empty>No Locked Terms yet</Empty>
         ) : (
           <ul className="flex flex-wrap gap-2">
             {lockedTerms.map((t) => (
               <li
                 key={t.term}
                 title={`Locked ${new Date(t.lockedAt).toLocaleString()}`}
-                className="flex items-center gap-2 rounded-full border border-slate-200 bg-white pl-3 pr-1 py-1 text-sm"
+                className="flex h-8 items-center gap-1 rounded-lg border border-line bg-card pl-3 pr-1 text-sm"
               >
                 {t.term}
                 <button
                   aria-label={`Remove ${t.term}`}
-                  className="h-5 w-5 rounded-full text-slate-400 hover:bg-red-50 hover:text-red-600"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-3 transition-colors duration-150 hover:bg-danger-soft hover:text-danger"
                   onClick={() => confirm(`Remove the Locked Term “${t.term}”?`) && removeLockedTerm(t.term)}
                 >
-                  ×
+                  <X size={14} strokeWidth={1.5} aria-hidden />
                 </button>
               </li>
             ))}
@@ -75,9 +79,9 @@ export default function MemoryPage() {
         )}
       </section>
 
-      <details className="mt-10 text-sm">
-        <summary className="cursor-pointer font-semibold">Built-in Section Cues ({builtIn.length})</summary>
-        <p className="text-slate-500 mt-2 mb-3">
+      <details className="mt-10 rounded-xl border border-line bg-card px-5 py-4 text-sm">
+        <summary className="cursor-pointer font-medium">Built-in Section Cues <span className="figures ml-1 font-mono text-xs font-normal text-ink-3">{builtIn.length}</span></summary>
+        <p className="mb-3 mt-2 text-ink-2">
           Say one at the start of a sentence and the words after it go into that field exactly as spoken. Start with
           “change” or “correct” to replace a field instead of adding to it.
         </p>
@@ -87,7 +91,7 @@ export default function MemoryPage() {
             .filter(([, phrases]) => phrases.length > 0)
             .map(([label, phrases]) => (
               <li key={label}>
-                <span className="text-teal-700">{label}</span>: <span className="text-slate-600">{phrases.join(", ")}</span>
+                <span className="text-ink">{label}</span> <span className="text-ink-3">{phrases.join(", ")}</span>
               </li>
             ))}
         </ul>
@@ -97,13 +101,13 @@ export default function MemoryPage() {
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">{children}</p>;
+  return <p className="rounded-xl border border-dashed border-line-strong px-4 py-6 text-center text-sm text-ink-3">{children}</p>;
 }
 
 function RemoveButton({ onClick }: { onClick: () => void }) {
   return (
     <button
-      className="shrink-0 text-xs text-slate-400 hover:text-red-600"
+      className="shrink-0 text-xs text-ink-3 transition-colors duration-150 hover:text-danger"
       onClick={() => confirm("Remove this Learned Cue?") && onClick()}
     >
       Remove

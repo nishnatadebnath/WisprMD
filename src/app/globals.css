@@ -1,21 +1,65 @@
 @import "tailwindcss";
 
+/*
+ * WisprMD: steady, exact, quietly warm. The consulting room: a ruled case sheet and ink.
+ * Neutral graphite surfaces, one teal accent, red only for open Red Flags.
+ */
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --color-canvas: #fafafa;
+  --color-card: #ffffff;
+  --color-raised: #f4f4f5;
+  --color-ink: #171717;
+  --color-ink-2: #525252;
+  --color-ink-3: #737373;
+  --color-line: rgb(23 23 23 / 0.08);
+  --color-line-strong: rgb(23 23 23 / 0.14);
+  --color-accent: #0f766e;
+  --color-accent-hover: #115e59;
+  --color-accent-soft: #f0fdfa;
+  --color-danger: #dc2626;
+  --color-danger-soft: #fef2f2;
+  --color-positive: #16a34a;
+  --color-pending: #b45309;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 body {
-  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 0;
 }
 
-@keyframes flash {
-  from { background-color: rgb(253 224 71 / 0.7); }
-  to { background-color: rgb(254 249 195 / 0.6); }
+.figures {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A field the latest Dictation changed: a short tint that fades, so the eye finds it once. */
+@keyframes field-changed {
+  from { background-color: var(--color-accent-soft); }
+  to { background-color: transparent; }
 }
 .changed-field {
-  animation: flash 1.2s ease-out;
-  background-color: rgb(254 249 195 / 0.6);
+  animation: field-changed 1.6s var(--ease-out);
+}
+
+/* The signature margin mark: solid = the Clinician's words, dotted = placed by the AI. */
+.mark-parsed { border-left: 2px solid var(--color-ink); }
+.mark-ai { border-left: 2px dotted var(--color-ink-3); }
+.mark-none { border-left: 2px solid transparent; }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.enter {
+  animation: rise 400ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .changed-field, .enter { animation: none; }
 }
 
 @media print {
