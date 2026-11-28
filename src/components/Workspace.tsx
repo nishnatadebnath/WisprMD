@@ -37,14 +37,15 @@ import { parseDictation } from "@/domain/parser";
 import { SAMPLE_DICTATIONS } from "@/domain/samples";
 import { FIELD_LABELS, FIELD_QUESTIONS, SECTIONS, soapNoteAsText, type FieldPath, type SectionKey } from "@/domain/soap";
 import { bestMatch, parseVoiceCommand } from "@/domain/voiceCommands";
-import { deleteConsultation, getConsultation, getState, saveConsultation, setMemory, type State } from "@/lib/store";
+import { deleteConsultation, getConsultation, getMemory, getState, saveConsultation, setMemory, type State } from "@/lib/store";
+import { signerOf, type User } from "@/domain/user";
 
 /** Saying (or typing) one of these at the end of a Dictation submits it. */
 const SUBMIT_TRIGGER = /[\s,.]*\b(generate( the)?( soap)? note|submit( the)? note)[\s.!]*$/i;
 
 type Toast = { kind: "info" | "error" | "success"; message: string };
 
-export function Workspace({ state, consultation: c }: { state: State; consultation: Consultation }) {
+export function Workspace({ state, consultation: c, user }: { state: State; consultation: Consultation; user: User }) {
   const router = useRouter();
   const [text, setText] = useState("");
   const [pending, setPending] = useState<null | "structuring" | "reviewing">(null);
@@ -100,9 +101,9 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
 
   function doSignOff() {
     try {
-      saveC(signOff(latest(), state.clinician, new Date().toISOString()));
+      saveC(signOff(latest(), signerOf(user), new Date().toISOString()));
       setConfirming(false);
-      setToast({ kind: "success", message: `Signed by ${state.clinician.name}.` });
+      setToast({ kind: "success", message: `Signed by ${user.name}.` });
     } catch (e) {
       setConfirming(false);
       setToast({ kind: "error", message: (e as Error).message });
@@ -121,7 +122,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
       setPending("reviewing");
       try {
         const sent = current.note;
-        const result = (await postJson("/api/review", { note: sent, ...knownItems(current, getState()) })) as ReviewResult;
+        const result = (await postJson("/api/review", { note: sent, ...knownItems(current, getState(), user) })) as ReviewResult;
         current = applyReview(latest(), sent, result);
         saveC(current);
       } catch (e) {
@@ -197,7 +198,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
     setConfirming(false);
 
     // Guided Session: the phrase goes, verbatim, into the Current Field. No AI call.
-    const guided = handleGuidedPhrase(latest(), input, getState().memory.learnedCues);
+    const guided = handleGuidedPhrase(latest(), input, getMemory(getState(), user.id).learnedCues);
     if (guided) {
       saveC(guided.consultation);
       setText("");
@@ -206,7 +207,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
 
     // 1. The local parser: no AI call.
     const before = latest();
-    const parsed = parseDictation(input, before.note, getState().memory.learnedCues);
+    const parsed = parseDictation(input, before.note, getMemory(getState(), user.id).learnedCues);
     const afterParse = applyParsed(before, input, parsed);
     saveC(afterParse);
     setText("");
@@ -221,13 +222,13 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
       const result = (await postJson("/api/dictate", {
         note: afterParse.note,
         leftover: parsed.leftover,
-        ...knownItems(afterParse, getState()),
+        ...knownItems(afterParse, getState(), user),
       })) as LeftoverResult;
-      const mem = getState().memory;
+      const mem = getMemory(getState(), user.id);
       const next = applyLeftoverResult(latest(), before.note, result, mem.lockedTerms);
       saveC(next);
       const { memory, learned } = learnFromLeftover(mem, parsed.leftover, result, new Date().toISOString());
-      if (learned.cues.length || learned.terms.length) setMemory(memory);
+      if (learned.cues.length || learned.terms.length) setMemory(user.id, memory);
       const parts = [
         placedHere ? `${placedHere} placed from your words` : "",
         "AI placed the rest",
@@ -456,7 +457,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             reviewing={pending === "reviewing"}
             onCancel={() => setConfirming(false)}
             onConfirm={doSignOff}
-            clinicianName={state.clinician.name}
+            clinicianName={user.name}
           />
           <RedFlagsPanel flags={c.redFlags} locked={signed} onDismiss={(k) => saveC(dismissRedFlag(latest(), k))} />
           <ProblemsPanel
@@ -502,11 +503,11 @@ function saysMostOf(spoken: string, name: string): boolean {
 }
 
 /** What the AI should already know, so Red Flag and Gap keys stay stable and Locked Terms are respected. */
-function knownItems(c: Consultation, s: State) {
+function knownItems(c: Consultation, s: State, user: User) {
   return {
     redFlags: c.redFlags.map(({ key, title }) => ({ key, title })),
     gaps: c.aiGaps.map(({ key, question }) => ({ key: key.replace(/^ai:/, ""), question })),
-    lockedTerms: s.memory.lockedTerms.map((t) => t.term),
+    lockedTerms: getMemory(s, user.id).lockedTerms.map((t) => t.term),
   };
 }
 

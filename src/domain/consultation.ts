@@ -30,8 +30,8 @@ export type Patient = {
   createdForConsultationId?: string;
 };
 
-/** One illness episode for a Patient. */
-export type Case = { id: string; patientId: string; title: string; createdAt: string };
+/** One illness episode for a Patient. Owned by the Doctor who opened it, so other Doctors cannot see its notes. */
+export type Case = { id: string; patientId: string; doctorId: string; title: string; createdAt: string };
 
 export type RedFlagStatus = "open" | "addressed" | "dismissed";
 
@@ -106,6 +106,8 @@ export type Consultation = {
   id: string;
   caseId: string;
   patientId: string;
+  /** The Doctor who owns this note. Only they may open, edit and sign it. */
+  doctorId: string;
   createdAt: string;
   /** Every Dictation, in the order spoken. The "before". */
   dictations: string[];
@@ -140,7 +142,7 @@ export type Consultation = {
   signedAt?: string;
 };
 
-export function newConsultation(ids: { id: string; caseId: string; patientId: string }, now: string): Consultation {
+export function newConsultation(ids: { id: string; caseId: string; patientId: string; doctorId: string }, now: string): Consultation {
   return {
     ...ids,
     createdAt: now,

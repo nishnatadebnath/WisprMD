@@ -5,6 +5,18 @@ Speak naturally (with [Wispr Flow](https://wisprflow.ai)) and get a structured *
 
 > Hackathon demo · synthetic data only · **not for clinical use**.
 
+## Demo accounts and roles
+
+This build has a **mock sign-in**: accounts and sessions live in `localStorage`, and passwords are stored in plain text. That is deliberate for the hackathon demo and is not authentication.
+
+| Role | Email | Password | What they can do |
+| --- | --- | --- | --- |
+| **Admin** | `admin@wisprmd.demo` | `admin123` | Add Doctors and Staff, change roles, deactivate accounts, see clinic analytics, reset demo data. Cannot open clinical notes. |
+| **Doctor** | `doctor@wisprmd.demo` | `doctor123` | Register Patients, run Consultations, sign their own notes, manage their own Memory. Cannot open another Doctor's notes. |
+| **Staff** | `staff@wisprmd.demo` | `staff123` | Register Patients only. No clinical access. |
+
+Sign in at `/login`, or use **Log out** in the header to switch accounts. The Patient Screen still uses the signed-in Doctor's PIN (default `1234`, change it in your profile). The capability matrix is in [`docs/design/roles-and-capabilities.md`](docs/design/roles-and-capabilities.md).
+
 ## What it does
 
 - **Parser first, AI only when needed.** Speak in sections (“chief complaint…”, “HPI…”, “allergies…”, “plan…”) and your words go straight into those fields, verbatim, with **no AI call**. Vitals (“BP 150 over 95, pulse 104”) and patient details (“Rajesh Menon, 52 year old male”) are recognised too. Only the **Leftover**, the part nothing could place, goes to Gemini.
@@ -30,18 +42,22 @@ cp .env.example .env.local   # then add your GEMINI_API_KEY
 npm run dev
 ```
 
-Open http://localhost:3000. Data is kept in your browser (localStorage); **Reset demo data** restores the synthetic patients.
+Open http://localhost:3000 and sign in with one of the demo accounts. Data is kept in your browser (localStorage); **Reset demo data** (Admin only) restores the synthetic patients.
 
 Deploying to Vercel: import the repo and set `GEMINI_API_KEY` as an environment variable (optionally `GEMINI_MODEL`).
 
 ## Project map
 
 - `GLOSSARY.md`: the domain language (Clinician, Case, Consultation, SOAP Note, Gap, Red Flag, Sign-off…)
+- `docs/design/roles-and-capabilities.md`: roles, capabilities and the demo account model
 - `docs/adr/`: architectural decisions
 - `src/domain/`: SOAP Note shape, Consultation rules (Gaps, Red Flags, Review, Sign-off), voice commands, samples
+- `src/domain/roles.ts`: the capability matrix (`can`, `canOpenConsultation`)
+- `src/domain/user.ts`: the three default demo accounts
 - `src/domain/parser.ts`: the local parser (Section Cues, vitals, demographics, corrections)
 - `src/domain/memory.ts`: Learned Cues, Locked Terms and the Locked Term guard
 - `src/server/ai.ts`: the two Gemini calls, Leftover and Review (default `gemini-3.5-flash-lite`; retries, then falls back to `gemini-4-hydrogen` when busy or slow)
 - `src/app/api/dictate/route.ts`, `src/app/api/review/route.ts`: the API routes
-- `src/lib/store.ts`: browser storage and seed data
+- `src/lib/store.ts`: browser storage, the mock session and seed data
+- `src/components/AuthGate.tsx`: demo route guard and `/login`
 - `src/components/Workspace.tsx`: the Consultation workspace

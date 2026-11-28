@@ -1,22 +1,28 @@
 "use client";
 
-import { AudioLines } from "lucide-react";
+import { AudioLines, LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { setClinician, useStore } from "@/lib/store";
+import { can, canViewAnalytics, ROLE_LABELS } from "@/domain/roles";
+import { currentUser, getMemory, logout, updateUser, useStore } from "@/lib/store";
 
 export function AppHeader() {
   const state = useStore();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
-  const [role, setRole] = useState("");
+  const [title, setTitle] = useState("");
   const [pin, setPin] = useState("");
   const pathname = usePathname();
-  const remembered = state ? state.memory.learnedCues.length + state.memory.lockedTerms.length : 0;
 
-  // The Patient Screen shows nothing else from the app.
-  if (pathname.startsWith("/narrate/")) return null;
+  // The Patient Screen and the login page show nothing else from the app.
+  if (pathname.startsWith("/narrate/") || pathname === "/login") return null;
+
+  const user = state ? currentUser(state) : null;
+  const remembered =
+    state && user && can(user.role, "memory:read_own")
+      ? getMemory(state, user.id).learnedCues.length + getMemory(state, user.id).lockedTerms.length
+      : 0;
 
   return (
     <header className="no-print border-b border-line bg-card">
@@ -25,38 +31,51 @@ export function AppHeader() {
           <AudioLines size={20} strokeWidth={1.75} className="text-accent" aria-hidden />
           WisprMD
         </Link>
-        {state && (
+        {state && user && (
           <div className="flex items-center gap-6 text-sm">
-            <Link href="/analytics" className="text-ink-2 transition-colors duration-150 hover:text-ink">
-              Analytics
-            </Link>
-            <Link href="/memory" className="text-ink-2 transition-colors duration-150 hover:text-ink">
-              Memory
-              {remembered > 0 && <span className="figures ml-2 font-mono text-xs text-ink-3">{remembered}</span>}
-            </Link>
+            {canViewAnalytics(user.role) && (
+              <Link href="/analytics" className="text-ink-2 transition-colors duration-150 hover:text-ink">
+                Analytics
+              </Link>
+            )}
+            {can(user.role, "memory:read_own") && (
+              <Link href="/memory" className="text-ink-2 transition-colors duration-150 hover:text-ink">
+                Memory
+                {remembered > 0 && <span className="figures ml-2 font-mono text-xs text-ink-3">{remembered}</span>}
+              </Link>
+            )}
+            {can(user.role, "team:view") && (
+              <Link href="/team" className="text-ink-2 transition-colors duration-150 hover:text-ink">
+                Team
+              </Link>
+            )}
             {editing ? (
               <form
                 className="flex items-center gap-2"
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (name.trim()) {
-                    setClinician({ name: name.trim(), role: role.trim(), pin: /^\d{4}$/.test(pin) ? pin : state.clinician.pin });
+                    updateUser(user.id, {
+                      name: name.trim(),
+                      title: title.trim(),
+                      pin: /^\d{4}$/.test(pin) ? pin : user.pin,
+                    });
                   }
                   setEditing(false);
                 }}
               >
                 <input
-                  className="h-8 rounded-lg border border-line-strong bg-card px-2 focus:outline-none focus:ring-2 focus:ring-accent/30"
+                  className="h-8 w-32 rounded-lg border border-line-strong bg-card px-2 focus:outline-none focus:ring-2 focus:ring-accent/30"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Name"
                   autoFocus
                 />
                 <input
-                  className="h-8 rounded-lg border border-line-strong bg-card px-2 focus:outline-none focus:ring-2 focus:ring-accent/30"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  placeholder="Role"
+                  className="h-8 w-32 rounded-lg border border-line-strong bg-card px-2 focus:outline-none focus:ring-2 focus:ring-accent/30"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Job title"
                 />
                 <input
                   className="figures h-8 w-24 rounded-lg border border-line-strong bg-card px-2 font-mono focus:outline-none focus:ring-2 focus:ring-accent/30"
@@ -70,18 +89,28 @@ export function AppHeader() {
               </form>
             ) : (
               <button
-                className="text-ink-2 transition-colors duration-150 hover:text-ink"
-                title="Edit Clinician profile"
+                className="flex items-center gap-2 text-ink-2 transition-colors duration-150 hover:text-ink"
+                title="Edit your profile"
                 onClick={() => {
-                  setName(state.clinician.name);
-                  setRole(state.clinician.role);
+                  setName(user.name);
+                  setTitle(user.title);
                   setPin("");
                   setEditing(true);
                 }}
               >
-                {state.clinician.name} <span className="text-ink-3">· {state.clinician.role}</span>
+                <span className="font-medium text-ink">{user.name}</span>
+                <span className="rounded-full border border-line px-2 py-0.5 text-[11px] uppercase tracking-wide text-ink-3">
+                  {ROLE_LABELS[user.role]}
+                </span>
               </button>
             )}
+            <button
+              className="inline-flex items-center gap-1.5 text-xs text-ink-3 transition-colors duration-150 hover:text-ink"
+              onClick={() => logout()}
+            >
+              <LogOut size={14} strokeWidth={1.5} aria-hidden />
+              Log out
+            </button>
           </div>
         )}
       </div>
