@@ -63,6 +63,7 @@ export const SPECIALTIES = [
   "General Surgery",
   "Urology",
   "Oncology",
+  "Dentistry",
 ] as const;
 export type Specialty = (typeof SPECIALTIES)[number];
 
@@ -84,6 +85,7 @@ const SPECIALTY_WORDS: Record<Specialty, RegExp> = {
   "General Surgery": /\bsurg(eon|ery|ical)/,
   Urology: /\burolog/,
   Oncology: /\boncolog/,
+  Dentistry: /\bdent(ist|al)/,
 };
 
 /** A specialty the AI suggests the Clinician refer the Patient to. Never part of the SOAP Note unless accepted. */
