@@ -12,6 +12,9 @@ import { getConsultation, getState, saveConsultation, useStore } from "@/lib/sto
  */
 const FINISHED = /[\s,.]*\b(i'?m done|i am done|that'?s all|that is all)[\s.!]*$|[\s,.]*(बस,?\s*हो\s*गया|bas,?\s*ho\s*gaya)[\s.!।]*$/iu;
 
+/** Non-uniform stagger for the Follow-up Questions, so they read as a sequence, not a block. */
+const FOLLOW_UP_STAGGER = [0, 50, 90];
+
 const MENTION: [string, string][] = [
   ["When it started", "कब से है"],
   ["Medicines you take", "कौन सी दवाइयाँ लेते हैं"],
@@ -56,6 +59,9 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
         : n.transcript.length === 1 && n.followUps.length > 0
           ? "followup"
           : "done";
+
+  /** What the screen shows right now; changing it re-runs the phase entrance. */
+  const shown = !active && phase !== "urgent" ? "done" : phase;
 
   async function finish(raw: string) {
     const said = raw.replace(FINISHED, "").trim();
@@ -109,7 +115,7 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
     <div className="relative flex flex-1 flex-col items-center px-8 py-12">
       <button
         onClick={() => setAskPin(true)}
-        className="absolute right-6 top-4 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-ink-3 transition-colors duration-150 hover:bg-raised hover:text-ink"
+        className="press absolute right-6 top-4 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs text-ink-3 hover:bg-raised hover:text-ink"
       >
         <Lock size={14} strokeWidth={1.5} aria-hidden />
         Clinician
@@ -122,6 +128,7 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
           <span className="text-ink-3">· डॉक्टर से मिलने से पहले</span>
         </div>
 
+        <div key={shown} className={shown === "urgent" ? "phase-urgent" : "phase-enter"}>
         {!active && phase !== "urgent" ? (
           <Message en="Thank you, the doctor will see this" hi="धन्यवाद, डॉक्टर इसे देखेंगे" />
         ) : phase === "urgent" ? (
@@ -155,7 +162,11 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
                 <p className="mt-1 text-xl text-ink-2">कुछ और सवाल</p>
                 <ol className="mt-6 space-y-3">
                   {n!.followUps.map((q, i) => (
-                    <li key={i} className="rounded-xl border border-line bg-card px-5 py-3">
+                    <li
+                      key={i}
+                      className="rise-in rounded-xl border border-line bg-card px-5 py-3"
+                      style={{ transitionDelay: `${FOLLOW_UP_STAGGER[i] ?? 0}ms` }}
+                    >
                       <div className="text-lg">{q.en}</div>
                       <div className="text-ink-2">{q.hi}</div>
                     </li>
@@ -190,6 +201,7 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
             </div>
           </>
         )}
+        </div>
       </div>
 
       {askPin && <PinDialog onCancel={() => setAskPin(false)} onSubmit={unlock} />}
@@ -214,10 +226,16 @@ function PinDialog({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: (pi
   const [wrong, setWrong] = useState(false);
   const tries = useRef(0);
   const [locked, setLocked] = useState(false);
+  // Escape cancels, like every dialog.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-ink/30 px-6" role="dialog" aria-modal aria-label="Clinician PIN">
+    <div className="backdrop-in fixed inset-0 z-20 flex items-center justify-center bg-ink/30 px-6" role="dialog" aria-modal aria-label="Clinician PIN">
       <form
-        className="w-full max-w-[320px] rounded-2xl border border-line bg-card p-6 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
+        className="modal-in w-full max-w-[320px] rounded-2xl border border-line bg-card p-6 shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
         onSubmit={(e) => {
           e.preventDefault();
           if (locked) return;
@@ -254,12 +272,12 @@ function PinDialog({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: (pi
           wrong && <p className="mt-2 text-sm text-danger">Wrong PIN</p>
         )}
         <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="h-9 rounded-lg border border-line px-3 text-sm text-ink-2 hover:text-ink">
+          <button type="button" onClick={onCancel} className="press h-9 rounded-lg border border-line px-3 text-sm text-ink-2 hover:text-ink">
             Cancel
           </button>
           <button
             disabled={pin.length !== 4 || locked}
-            className="h-9 rounded-lg bg-ink px-4 text-sm font-medium text-white transition-opacity duration-150 disabled:opacity-40"
+            className="press h-9 rounded-lg bg-ink px-4 text-sm font-medium text-white disabled:opacity-40"
           >
             Open
           </button>

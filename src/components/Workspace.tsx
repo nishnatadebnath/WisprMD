@@ -49,6 +49,22 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
   const [confirming, setConfirming] = useState(false);
   const [showSamples, setShowSamples] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const sampleMenuRef = useRef<HTMLDivElement>(null);
+
+  // The sample menu closes on Escape or a click anywhere outside it.
+  useEffect(() => {
+    if (!showSamples) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setShowSamples(false);
+    const onDown = (e: PointerEvent) => {
+      if (!sampleMenuRef.current?.contains(e.target as Node)) setShowSamples(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onDown);
+    };
+  }, [showSamples]);
   const signed = c.status === "signed";
   const gaps = openGaps(c);
   const blocker = signOffBlocker(c);
@@ -269,7 +285,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
         )}
         {!signed && (
           <button
-            className="shrink-0 text-xs text-ink-3 transition-colors duration-150 hover:text-danger"
+            className="press shrink-0 text-xs text-ink-3 hover:text-danger"
             onClick={() => {
               if (confirm("Discard this Draft?")) {
                 deleteConsultation(c.id);
@@ -289,7 +305,7 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           <div className="rounded-xl border border-line bg-card p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-medium">Dictation</h2>
-              <div className="relative flex items-center gap-3">
+              <div ref={sampleMenuRef} className="relative flex items-center gap-3">
                 <GuidedSwitch
                   on={guidedOn}
                   disabled={signed || !!pending}
@@ -299,8 +315,9 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
                   }}
                 />
                 <button
-                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-[13px] text-ink-2 transition-colors duration-150 hover:bg-raised disabled:opacity-40"
+                  className="press inline-flex h-8 items-center gap-1 rounded-lg border border-line px-2.5 text-[13px] text-ink-2 hover:bg-raised disabled:opacity-40"
                   disabled={signed}
+                  aria-expanded={showSamples}
                   onClick={() => setShowSamples((s) => !s)}
                 >
                   Load sample
@@ -735,14 +752,22 @@ function EditableField({
   );
 }
 
-function Panel({ children, tone = "plain" }: { children: React.ReactNode; tone?: "plain" | "danger" | "positive" | "accent" }) {
+function Panel({
+  children,
+  tone = "plain",
+  className = "",
+}: {
+  children: React.ReactNode;
+  tone?: "plain" | "danger" | "positive" | "accent";
+  className?: string;
+}) {
   const tones = {
     plain: "border-line bg-card",
     danger: "border-danger/25 bg-card",
     positive: "border-positive/25 bg-card",
     accent: "border-accent/40 bg-accent-soft",
   };
-  return <div className={`rounded-xl border p-4 ${tones[tone]}`}>{children}</div>;
+  return <div className={`rounded-xl border p-4 ${tones[tone]} ${className}`}>{children}</div>;
 }
 
 function SignOffPanel(props: {
@@ -771,7 +796,7 @@ function SignOffPanel(props: {
   }
   if (confirming) {
     return (
-      <Panel tone="accent">
+      <Panel key="confirm" tone="accent" className="panel-swap">
         <div className="font-medium">Sign off as {props.clinicianName}?</div>
         <p className="mt-1 text-sm text-ink-2">Say “confirm” or click below. The SOAP Note will be locked.</p>
         <div className="mt-4 flex gap-2">
@@ -784,7 +809,7 @@ function SignOffPanel(props: {
           </button>
           <button
             onClick={props.onCancel}
-            className="h-9 rounded-lg border border-line bg-card px-3 text-sm text-ink-2 transition-colors duration-150 hover:text-ink"
+            className="press h-9 rounded-lg border border-line bg-card px-3 text-sm text-ink-2 hover:text-ink"
           >
             Cancel
           </button>
@@ -794,7 +819,7 @@ function SignOffPanel(props: {
   }
   const reviewCanHelp = needsReview(c) && hasContent(c);
   return (
-    <Panel>
+    <Panel key="idle" className="panel-swap">
       <button
         onClick={props.onStart}
         disabled={!!blocker && !reviewCanHelp}
@@ -835,7 +860,7 @@ function RedFlagsPanel({ flags, locked, onDismiss }: { flags: RedFlag[]; locked:
             {f.status === "open" && !locked && (
               <p className="mt-2 text-xs text-ink-3">
                 Address it in the plan, or{" "}
-                <button className="text-ink-2 underline underline-offset-2 transition-colors duration-150 hover:text-ink" onClick={() => onDismiss(f.key)}>
+                <button className="press -my-1 inline-block py-1 text-ink-2 underline underline-offset-2 hover:text-ink" onClick={() => onDismiss(f.key)}>
                   dismiss
                 </button>
               </p>
@@ -888,7 +913,7 @@ function GapsPanel({
               <span className="mt-2 h-1 w-1 rounded-full bg-ink-3" aria-hidden />
               <span className="text-ink-2">{g.question}</span>
               <button
-                className="text-xs text-ink-3 transition-colors duration-150 hover:text-ink focus:text-ink"
+                className="press -my-1 py-1 text-xs text-ink-3 hover:text-ink focus:text-ink"
                 onClick={() => onSkip(g.key)}
               >
                 Skip
@@ -984,7 +1009,7 @@ function ProblemsPanel({
                 ) : (
                   <button
                     onClick={() => onAccept(p.key)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-line-strong bg-card px-2 py-0.5 text-xs text-ink-2 transition-colors duration-150 hover:text-ink"
+                    className="press inline-flex shrink-0 items-center gap-1 rounded-md border border-line-strong bg-card px-2 py-0.5 text-xs text-ink-2 hover:text-ink"
                   >
                     <Plus size={12} strokeWidth={1.5} aria-hidden />
                     Add to assessment
