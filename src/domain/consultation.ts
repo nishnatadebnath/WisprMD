@@ -330,14 +330,27 @@ function toReferrals(referrals: ReferralSuggestion[]): ReferralSuggestion[] {
   return out;
 }
 
+/**
+ * Where a word alone is too broad to mean a referral in the Plan ("dressing change after surgery"),
+ * the Plan needs referral wording instead.
+ */
+const PLAN_REFERRAL_WORDS: Partial<Record<Specialty, RegExp>> = {
+  "General Surgery": /\bgeneral surg|\bsurgeon|\bsurgical (review|opinion|referral|consult|opd|clinic)/,
+};
+
 function mentions(text: string, specialty: Specialty): boolean {
   return SPECIALTY_WORDS[specialty].test(text.toLowerCase());
+}
+
+/** True when the Plan already refers the Patient to this specialty. */
+function planRefersTo(plan: string, specialty: Specialty): boolean {
+  return (PLAN_REFERRAL_WORDS[specialty] ?? SPECIALTY_WORDS[specialty]).test(plan.toLowerCase());
 }
 
 /** The Referral Suggestions still worth showing: those whose specialty the Plan does not already mention. */
 export function visibleReferrals(c: Consultation): ReferralSuggestion[] {
   if (c.status === "signed") return [];
-  return (c.referralSuggestions ?? []).filter((r) => !mentions(c.note.plan.plan, r.specialty));
+  return (c.referralSuggestions ?? []).filter((r) => !planRefersTo(c.note.plan.plan, r.specialty));
 }
 
 const FILLER = new Set(["a", "an", "the", "and", "department", "dept", "clinic", "opd", "team", "specialist", "general"]);
@@ -359,7 +372,7 @@ export function matchReferral(c: Consultation, target: string): ReferralSuggesti
 export function acceptReferral(c: Consultation, specialty: Specialty): Consultation {
   assertDraft(c);
   const referral = c.referralSuggestions?.find((r) => r.specialty === specialty);
-  if (!referral || mentions(c.note.plan.plan, specialty)) return c;
+  if (!referral || planRefersTo(c.note.plan.plan, specialty)) return c;
   const line = referral.because ? `Refer to ${specialty}: ${referral.because}` : `Refer to ${specialty}`;
   const current = c.note.plan.plan.trimEnd();
   return {
