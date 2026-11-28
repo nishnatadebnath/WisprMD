@@ -83,12 +83,19 @@ const PROBLEM_RULES = `Rules for possibleProblems (suggestions for the Clinician
 - name: the problem in standard clinical terms. because: the specific findings from the history that point to it. toCheck: what would confirm or rule it out (a question, an examination or a test).
 - No likelihoods, percentages or certainty words. key: a stable kebab-case id.`;
 
+const REFERRAL_RULES = `Rules for referrals (Referral Suggestions for the Clinician only; never part of the note):
+- At most 2 specialties to refer the Patient to, only when specific findings give a clear reason a specialist is needed beyond what this Clinician can do. Most Consultations need none: return [] unless there is a specific reason.
+- Non-urgent onward care only. Never suggest a referral for an emergency; urgent danger is a Red Flag, not a referral.
+- specialty: one of the allowed values exactly. because: one short phrase naming the specific findings (e.g. "Exertional chest heaviness with BP 150/95"). No likelihoods or certainty words.`;
+
 const REVIEW_SYSTEM = `You are the safety reviewer inside WisprMD, a voice-first case-taking tool for clinicians.
-The Clinician is about to sign this SOAP Note. Check the whole note for Red Flags and complaint-specific Gaps, and suggest Possible Problems. Do not change the note.
+The Clinician is about to sign this SOAP Note. Check the whole note for Red Flags and complaint-specific Gaps, and suggest Possible Problems and Referral Suggestions. Do not change the note.
 
 ${SHARED_RULES}
 
-${PROBLEM_RULES}`;
+${PROBLEM_RULES}
+
+${REFERRAL_RULES}`;
 
 const NARRATION_SYSTEM = `You are the history-taking engine inside WisprMD. A Patient has told their own story, in their own words and possibly in Hindi or a Hindi/English mix, before seeing the Clinician.
 Turn it into a standardized, physician-readable history. You receive the current patient details and Subjective section (JSON), what the Patient has said so far, and possibly their answers to Follow-up Questions.
@@ -110,7 +117,9 @@ Rules for urgent:
 
 ${SHARED_RULES}
 
-${PROBLEM_RULES}`;
+${PROBLEM_RULES}
+
+${REFERRAL_RULES}`;
 
 function knownBlock(known: Known): string {
   return (

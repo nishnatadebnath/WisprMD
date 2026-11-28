@@ -45,6 +45,50 @@ export type FieldSource = "parsed" | "ai" | "typed" | "patient";
 /** A health problem the AI suggests the Clinician consider. Never part of the SOAP Note unless accepted. */
 export type PossibleProblem = { key: string; name: string; because: string; toCheck: string };
 
+/** The fixed list of specialties a Referral Suggestion may name. */
+export const SPECIALTIES = [
+  "Cardiology",
+  "Pulmonology",
+  "Gastroenterology",
+  "Neurology",
+  "Nephrology",
+  "Endocrinology",
+  "ENT",
+  "Ophthalmology",
+  "Dermatology",
+  "Orthopaedics",
+  "Obstetrics & Gynaecology",
+  "Paediatrics",
+  "Psychiatry",
+  "General Surgery",
+  "Urology",
+  "Oncology",
+] as const;
+export type Specialty = (typeof SPECIALTIES)[number];
+
+/** How each specialty is written or said ("cardiologist", "ob-gyn"), to spot it in the Plan or a voice command. */
+const SPECIALTY_WORDS: Record<Specialty, RegExp> = {
+  Cardiology: /\bcardiolog/,
+  Pulmonology: /\bpulmonolog/,
+  Gastroenterology: /\bgastro(enterolog|\b)/,
+  Neurology: /\bneurolog/,
+  Nephrology: /\bnephrolog/,
+  Endocrinology: /\bendocrinolog/,
+  ENT: /\bent\b|\botolaryngolog|\botorhinolaryngolog/,
+  Ophthalmology: /\bophthalmolog/,
+  Dermatology: /\bdermatolog/,
+  Orthopaedics: /\borthop(a)?edic/,
+  "Obstetrics & Gynaecology": /\bgyn(a)?ecolog|\bobstetric|\bob ?-? ?gyn/,
+  Paediatrics: /\bp(a)?ediatric/,
+  Psychiatry: /\bpsychiatr/,
+  "General Surgery": /\bsurg(eon|ery|ical)/,
+  Urology: /\burolog/,
+  Oncology: /\boncolog/,
+};
+
+/** A specialty the AI suggests the Clinician refer the Patient to. Never part of the SOAP Note unless accepted. */
+export type ReferralSuggestion = { specialty: Specialty; because: string };
+
 export type Narration = {
   /** "patient": the Patient Screen is active; "done": handed back. */
   status: "patient" | "done";
@@ -71,6 +115,8 @@ export type Consultation = {
   narration?: Narration;
   /** Suggestions for the Clinician only; cleared from view at Sign-off. */
   possibleProblems?: PossibleProblem[];
+  /** Referral Suggestions for the Clinician only; cleared from view at Sign-off. */
+  referralSuggestions?: ReferralSuggestion[];
   /** When each Clinician action happened (ISO), for Active Time. Absent on Consultations from before analytics. */
   activity?: string[];
   note: SoapNote;
@@ -132,7 +178,14 @@ const PossibleProblemsSchema = z.array(
   z.object({ key: z.string(), name: z.string(), because: z.string(), toCheck: z.string() }),
 );
 
-export const ReviewResultSchema = z.object({ gaps: GapsSchema, redFlags: RedFlagsSchema, possibleProblems: PossibleProblemsSchema });
+const ReferralsSchema = z.array(z.object({ specialty: z.enum(SPECIALTIES), because: z.string() }));
+
+export const ReviewResultSchema = z.object({
+  gaps: GapsSchema,
+  redFlags: RedFlagsSchema,
+  possibleProblems: PossibleProblemsSchema,
+  referrals: ReferralsSchema,
+});
 
 /** What the AI returns for a Patient Narration: only the Patient details and the Subjective section. */
 export const NarrationResultSchema = z.object({
@@ -144,6 +197,7 @@ export const NarrationResultSchema = z.object({
   urgent: z.object({ isUrgent: z.boolean(), reason: z.string() }),
   redFlags: RedFlagsSchema,
   possibleProblems: PossibleProblemsSchema,
+  referrals: ReferralsSchema,
 });
 export type NarrationResult = z.infer<typeof NarrationResultSchema>;
 export type ReviewResult = z.infer<typeof ReviewResultSchema>;
@@ -200,6 +254,7 @@ export function applyReview(c: Consultation, reviewedNote: SoapNote, result: Rev
     aiGaps: toGaps(result.gaps),
     redFlags: mergeRedFlags(c.redFlags, result.redFlags),
     possibleProblems: result.possibleProblems.slice(0, 5),
+    referralSuggestions: toReferrals(result.referrals),
     reviewedNote: JSON.stringify(reviewedNote),
     aiCalls: c.aiCalls + 1,
   };
@@ -232,6 +287,7 @@ export function applyNarrationResult(c: Consultation, said: string, result: Narr
     fieldSources,
     redFlags: mergeRedFlags(c.redFlags, result.redFlags),
     possibleProblems: result.possibleProblems.slice(0, 5),
+    referralSuggestions: toReferrals(result.referrals),
     lastChanged: changedFields(c.note, note),
     aiCalls: c.aiCalls + 1,
     narration: {
@@ -260,6 +316,57 @@ export function acceptProblem(c: Consultation, key: string): Consultation {
     note: { ...c.note, assessment: { impression } },
     fieldSources: { ...c.fieldSources, "assessment.impression": "typed" },
     lastChanged: ["assessment.impression"],
+  };
+}
+
+// ---------- Referral Suggestions ----------
+
+/** At most two, one per specialty: more turns into a list of every specialist. */
+function toReferrals(referrals: ReferralSuggestion[]): ReferralSuggestion[] {
+  const out: ReferralSuggestion[] = [];
+  for (const r of referrals) {
+    if (out.length < 2 && !out.some((o) => o.specialty === r.specialty)) out.push({ specialty: r.specialty, because: r.because.trim() });
+  }
+  return out;
+}
+
+function mentions(text: string, specialty: Specialty): boolean {
+  return SPECIALTY_WORDS[specialty].test(text.toLowerCase());
+}
+
+/** The Referral Suggestions still worth showing: those whose specialty the Plan does not already mention. */
+export function visibleReferrals(c: Consultation): ReferralSuggestion[] {
+  if (c.status === "signed") return [];
+  return (c.referralSuggestions ?? []).filter((r) => !mentions(c.note.plan.plan, r.specialty));
+}
+
+const FILLER = new Set(["a", "an", "the", "and", "department", "dept", "clinic", "opd", "team", "specialist", "general"]);
+
+/**
+ * The showing Referral Suggestion a spoken "refer to <target>" names, or null. The target must be the
+ * specialty alone ("ent", "a gynaecologist"): "ent for hearing test" is Dictation, so no words are lost.
+ */
+export function matchReferral(c: Consultation, target: string): ReferralSuggestion | null {
+  const words = target.toLowerCase().split(/\s+/).filter(Boolean);
+  for (const r of visibleReferrals(c)) {
+    const said = words.filter((w) => !FILLER.has(w));
+    if (said.length > 0 && said.every((w) => w === "&" || mentions(w, r.specialty))) return r;
+  }
+  return null;
+}
+
+/** The Clinician accepts a Referral Suggestion: one line, with its reason, is added to the Plan as their own. */
+export function acceptReferral(c: Consultation, specialty: Specialty): Consultation {
+  assertDraft(c);
+  const referral = c.referralSuggestions?.find((r) => r.specialty === specialty);
+  if (!referral || mentions(c.note.plan.plan, specialty)) return c;
+  const line = referral.because ? `Refer to ${specialty}: ${referral.because}` : `Refer to ${specialty}`;
+  const current = c.note.plan.plan.trimEnd();
+  return {
+    ...c,
+    note: { ...c.note, plan: { plan: current ? `${current}\n${line}` : line } },
+    fieldSources: { ...c.fieldSources, "plan.plan": "typed" },
+    lastChanged: ["plan.plan"],
   };
 }
 
@@ -366,10 +473,10 @@ export function signOffBlocker(c: Consultation): string | null {
 export function signOff(c: Consultation, clinician: Clinician, now: string): Consultation {
   const blocker = signOffBlocker(c) ?? (needsReview(c) ? "The SOAP Note needs its Review before Sign-off." : null);
   if (blocker) throw new Error(blocker);
-  // Possible Problems are dropped from view: the Signed record shows only what the Clinician decided.
+  // Possible Problems and Referral Suggestions are dropped from view: the Signed record shows only what the Clinician decided.
   const { pin: _pin, ...signer } = clinician;
   void _pin;
-  return { ...c, status: "signed", signedBy: signer, signedAt: now, lastChanged: [], possibleProblems: [] };
+  return { ...c, status: "signed", signedBy: signer, signedAt: now, lastChanged: [], possibleProblems: [], referralSuggestions: [] };
 }
 
 function assertDraft(c: Consultation) {

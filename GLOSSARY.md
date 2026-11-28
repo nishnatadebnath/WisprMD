@@ -127,6 +127,10 @@ _Avoid_: Alert, warning, risk
 A health problem the AI suggests the Clinician consider, with the findings it rests on and what would confirm or rule it out. Shown only to the Clinician, never part of the SOAP Note unless the Clinician accepts it into the Assessment.
 _Avoid_: Diagnosis, differential, prediction
 
+**Referral Suggestion**:
+A specialty (e.g. Cardiology, ENT) the AI suggests the Clinician refer the Patient to, with the findings it rests on. For non-urgent onward care only: urgent danger is a Red Flag. Shown only to the Clinician and only when the findings give a specific reason to refer; it enters the Plan only if the Clinician accepts it.
+_Avoid_: Doctor suggestion, triage, routing
+
 **Acknowledge**:
 The Clinician's act of dealing with a Red Flag, either by addressing it in the SOAP Note or by dismissing it. Every Red Flag must be Acknowledged before Sign-off; Gaps need not be.
 _Avoid_: Clear, resolve, accept

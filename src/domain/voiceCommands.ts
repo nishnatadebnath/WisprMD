@@ -8,7 +8,8 @@ export type VoiceCommand =
   | { type: "cancel" }
   | { type: "skipGap"; target: string }
   | { type: "dismissFlag"; target: string }
-  | { type: "addProblem"; target: string };
+  | { type: "addProblem"; target: string }
+  | { type: "referTo"; target: string };
 
 export function parseVoiceCommand(text: string): VoiceCommand | null {
   const t = text
@@ -26,6 +27,10 @@ export function parseVoiceCommand(text: string): VoiceCommand | null {
   // "add allergic rhinitis": accept a Possible Problem into the Assessment (only if one matches).
   const add = t.match(/^add (.+?)( to (the )?assessment)?$/);
   if (add && add[1].split(" ").length <= 5) return { type: "addProblem", target: add[1] };
+
+  // "refer to ENT": accept a showing Referral Suggestion into the Plan (otherwise it stays Dictation).
+  const refer = t.match(/^(please )?refer (him |her |them |the patient )?to (an? |the )?(.+?)$/);
+  if (refer && refer[4].split(" ").length <= 3) return { type: "referTo", target: refer[4] };
 
   const dismiss = t.match(/^dismiss (the )?(.+?)( red)?( flag)?$/);
   if (dismiss && dismiss[2].split(" ").length <= 4) return { type: "dismissFlag", target: dismiss[2] };

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AudioLines, Check, ChevronDown, ChevronLeft, Copy, Lightbulb, Lock, PenLine, Plus, Printer, TriangleAlert, UserRound } from "lucide-react";
+import { AudioLines, Check, CornerUpRight, ChevronDown, ChevronLeft, Copy, Lightbulb, Lock, PenLine, Plus, Printer, TriangleAlert, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MarkLegend } from "@/components/MarkLegend";
 import {
   acceptProblem,
+  acceptReferral,
   applyLeftoverResult,
   applyParsed,
   applyReview,
@@ -14,13 +15,16 @@ import {
   dismissRedFlag,
   editField,
   hasContent,
+  matchReferral,
   needsReview,
   openGaps,
   signOff,
   signOffBlocker,
   startNarration,
+  visibleReferrals,
   type Consultation,
   type PossibleProblem,
+  type ReferralSuggestion,
   type Gap,
   type LeftoverResult,
   type RedFlag,
@@ -177,6 +181,14 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
           setText("");
           saveC(acceptProblem(latest(), problem.key));
           return setToast({ kind: "success", message: `Added to assessment: ${problem.name}` });
+        }
+        case "referTo": {
+          // Only a showing Referral Suggestion is accepted; any other "refer to …" is Dictation into the note.
+          const referral = matchReferral(latest(), command.target);
+          if (!referral) break;
+          setText("");
+          saveC(acceptReferral(latest(), referral.specialty));
+          return setToast({ kind: "success", message: `Added to plan: Refer to ${referral.specialty}` });
         }
       }
     }
@@ -451,6 +463,10 @@ export function Workspace({ state, consultation: c }: { state: State; consultati
             problems={signed ? [] : (c.possibleProblems ?? [])}
             accepted={c.note.assessment.impression}
             onAccept={(key) => saveC(acceptProblem(latest(), key))}
+          />
+          <ReferralsPanel
+            referrals={visibleReferrals(c)}
+            onAccept={(specialty) => saveC(acceptReferral(latest(), specialty))}
           />
           <GapsPanel
             gaps={gaps}
@@ -1029,6 +1045,49 @@ function ProblemsPanel({
         })}
       </ul>
       <p className="mt-3 text-xs text-ink-3">Or say “add” and the problem name</p>
+    </Panel>
+  );
+}
+
+/** Referral Suggestions: for the Clinician only, never part of the note unless accepted into the Plan (ADR 0004). */
+function ReferralsPanel({
+  referrals,
+  onAccept,
+}: {
+  referrals: ReferralSuggestion[];
+  onAccept: (specialty: ReferralSuggestion["specialty"]) => void;
+}) {
+  if (referrals.length === 0) return null;
+  return (
+    <Panel>
+      <h2 className="flex items-center gap-2 font-medium">
+        <CornerUpRight size={16} strokeWidth={1.5} className="text-ink-3" aria-hidden />
+        Consider referral
+      </h2>
+      <p className="mb-3 mt-1 text-xs text-ink-3">Suggestions for you, not part of the note</p>
+      <ul className="space-y-3">
+        {referrals.map((r) => (
+          <li key={r.specialty} className="rounded-lg bg-raised p-3 text-sm">
+            <div className="flex items-start justify-between gap-3">
+              <span className="font-medium">{r.specialty}</span>
+              <button
+                onClick={() => onAccept(r.specialty)}
+                className="press inline-flex shrink-0 items-center gap-1 rounded-md border border-line-strong bg-card px-2 py-0.5 text-xs text-ink-2 hover:text-ink"
+              >
+                <Plus size={12} strokeWidth={1.5} aria-hidden />
+                Add to plan
+              </button>
+            </div>
+            {r.because && (
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                <span className="text-ink-3">Because </span>
+                {r.because}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 text-xs text-ink-3">Or say “refer to” and the specialty</p>
     </Panel>
   );
 }
