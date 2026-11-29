@@ -4,7 +4,7 @@ import { AudioLines, Lock, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
 import { applyNarrationResult, DEFAULT_PIN, finishNarration, type NarrationResult } from "@/domain/consultation";
-import { getConsultation, getState, saveConsultation, useStore } from "@/lib/store";
+import { currentUser, getConsultation, getMemory, getState, saveConsultation, useStore } from "@/lib/store";
 
 /**
  * Saying one of these at the end tells the app the Patient has finished. Only explicit phrases: everyday
@@ -80,7 +80,7 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
           askFollowUps,
           redFlags: current.redFlags.map(({ key, title }) => ({ key, title })),
           gaps: [],
-          lockedTerms: getState().memory.lockedTerms.map((t) => t.term),
+          lockedTerms: getMemory(getState(), current.doctorId).lockedTerms.map((t) => t.term),
         }),
       });
       const body = await res.json().catch(() => ({}));
@@ -103,7 +103,7 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
   }
 
   function unlock(pin: string) {
-    const expected = state?.clinician.pin || DEFAULT_PIN;
+    const expected = currentUser(getState())?.pin || DEFAULT_PIN;
     if (pin !== expected) return false;
     const current = getConsultation(id);
     if (current) saveConsultation(finishNarration(current));

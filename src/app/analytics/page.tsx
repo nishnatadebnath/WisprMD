@@ -13,7 +13,8 @@ import {
   type AnalyticsRecord,
 } from "@/domain/analytics";
 import type { FieldSource } from "@/domain/consultation";
-import { setAnalyticsSettings, useStore } from "@/lib/store";
+import { canViewAnalytics } from "@/domain/roles";
+import { currentUser, getMemory, setAnalyticsSettings, useStore } from "@/lib/store";
 
 const SOURCES: { key: FieldSource; label: string }[] = [
   { key: "parsed", label: "Your words" },
@@ -26,14 +27,36 @@ export default function AnalyticsPage() {
   const state = useStore();
   // Browser-only from here (the store is null while prerendering), so reading the clock is safe.
   if (!state) return null;
+  const user = currentUser(state);
+  if (!user) return null;
+  if (!canViewAnalytics(user.role)) {
+    return (
+      <div className="mx-auto w-full max-w-[960px] px-8 pb-24 pt-8">
+        <Link href="/" className="inline-flex items-center gap-1 text-sm text-ink-3 transition-colors duration-150 hover:text-ink">
+          <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
+          Patients
+        </Link>
+        <h1 className="mt-2 text-[32px] font-medium leading-tight">Analytics</h1>
+        <p className="mt-3 max-w-[44rem] text-ink-2">
+          Analytics is for Doctors and Admins. {user.name}, your role registers Patients but does not open clinical
+          records.
+        </p>
+      </div>
+    );
+  }
+  const clinicWide = user.role === "admin";
   const today = new Date();
 
   const settings = state.analytics ?? defaultAnalyticsSettings();
-  const real = state.consultations.map(recordOf).filter((r): r is AnalyticsRecord => r !== null);
+  const real = state.consultations
+    .filter((c) => clinicWide || c.doctorId === user.id)
+    .map(recordOf)
+    .filter((r): r is AnalyticsRecord => r !== null);
   const demo = demoData(today);
   const records = settings.includeDemo ? [...real, ...demo.records] : real;
   const s = summarise(records, settings.wpm);
-  const curve = learningCurve(records, state.memory.learnedCues, settings.includeDemo ? demo.days : [], today);
+  const learnedCues = user.role === "doctor" ? getMemory(state, user.id).learnedCues : [];
+  const curve = learningCurve(records, learnedCues, settings.includeDemo ? demo.days : [], today);
   const mixTotal = Object.values(s.mix).reduce((a, b) => a + b, 0);
   const pct = (n: number) => (mixTotal ? Math.round((n / mixTotal) * 100) : 0);
   const shortDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
@@ -84,7 +107,7 @@ export default function AnalyticsPage() {
 
       {s.demoCount > 0 && (
         <p className="mt-4 text-xs text-pending">
-          Includes {s.demoCount} synthetic demo consultations · {real.length} real
+          Includes {s.demoCount} synthetic demo consultations · {real.length} {clinicWide ? "in the clinic" : "yours"}
         </p>
       )}
 

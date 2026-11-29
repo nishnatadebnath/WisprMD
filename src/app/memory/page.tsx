@@ -3,13 +3,30 @@
 import { ChevronLeft, X } from "lucide-react";
 import Link from "next/link";
 import { builtInCues } from "@/domain/parser";
+import { can } from "@/domain/roles";
 import { FIELD_LABELS } from "@/domain/soap";
-import { removeLearnedCue, removeLockedTerm, useStore } from "@/lib/store";
+import { currentUser, getMemory, removeLearnedCue, removeLockedTerm, useStore } from "@/lib/store";
 
 export default function MemoryPage() {
   const state = useStore();
   if (!state) return null;
-  const { learnedCues, lockedTerms } = state.memory;
+  const user = currentUser(state);
+  if (!user) return null;
+  if (!can(user.role, "memory:read_own")) {
+    return (
+      <div className="mx-auto w-full max-w-[960px] px-8 pb-24 pt-8">
+        <Link href="/" className="inline-flex items-center gap-1 text-sm text-ink-3 transition-colors duration-150 hover:text-ink">
+          <ChevronLeft size={16} strokeWidth={1.5} aria-hidden />
+          Patients
+        </Link>
+        <h1 className="mt-2 text-[32px] font-medium leading-tight">Memory</h1>
+        <p className="mt-3 max-w-[40rem] text-ink-2">
+          Only a Doctor has a Memory. {user.name}, your role does not dictate notes, so there is nothing to learn.
+        </p>
+      </div>
+    );
+  }
+  const { learnedCues, lockedTerms } = getMemory(state, user.id);
   const builtIn = builtInCues();
 
   return (
@@ -20,7 +37,7 @@ export default function MemoryPage() {
       </Link>
       <h1 className="mt-2 text-[32px] font-medium leading-tight">Memory</h1>
       <p className="mt-2 max-w-[40rem] text-ink-2">
-        What WisprMD has learned about how {state.clinician.name} speaks. The app only ever adds to this list and never
+        What WisprMD has learned about how {user.name} speaks. The app only ever adds to this list and never
         changes an entry on its own; only you can remove one.
       </p>
 
@@ -45,7 +62,7 @@ export default function MemoryPage() {
                     Learned {new Date(c.learnedAt).toLocaleString()} from: “{c.example}”
                   </div>
                 </div>
-                <RemoveButton onClick={() => removeLearnedCue(c.phrase)} />
+                <RemoveButton onClick={() => removeLearnedCue(user.id, c.phrase)} />
               </li>
             ))}
           </ul>
@@ -69,7 +86,7 @@ export default function MemoryPage() {
                 <button
                   aria-label={`Remove ${t.term}`}
                   className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-3 transition-colors duration-150 hover:bg-danger-soft hover:text-danger"
-                  onClick={() => confirm(`Remove the Locked Term “${t.term}”?`) && removeLockedTerm(t.term)}
+                  onClick={() => confirm(`Remove the Locked Term “${t.term}”?`) && removeLockedTerm(user.id, t.term)}
                 >
                   <X size={14} strokeWidth={1.5} aria-hidden />
                 </button>

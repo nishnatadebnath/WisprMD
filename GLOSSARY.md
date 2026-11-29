@@ -5,8 +5,32 @@ A voice-first tool for clinicians: the Clinician speaks naturally about a Patien
 ## People
 
 **Clinician**:
-The healthcare practitioner who conducts the Consultation and speaks the Dictation. The only user of the app.
-_Avoid_: Doctor, provider, user, practitioner
+The healthcare practitioner who conducts the Consultation and speaks the Dictation. In the demo, a Clinician signs in as a **Doctor**.
+_Avoid_: Provider, practitioner, user
+
+**Admin**:
+The role that runs the clinic: adds Doctors and Staff, changes roles, deactivates accounts, sees clinic-wide analytics and resets demo data. An Admin does not open clinical notes unless they are also a Doctor.
+_Avoid_: Owner, superuser
+
+**Doctor**:
+The role that registers Patients, runs Consultations and signs its own SOAP Notes. A Doctor cannot open another Doctor's notes.
+_Avoid_: Clinician (the Doctor is the account; the Clinician is the person acting)
+
+**Staff**:
+The front-desk role. Registers Patients and has no clinical access.
+_Avoid_: Receptionist, nurse (unless that is their job title)
+
+**Role**:
+One of Admin, Doctor or Staff. A role is a bundle of Capabilities.
+_Avoid_: Permission, permission level
+
+**Capability**:
+A named `resource:action` permission such as `patient:create` or `consultation:sign`. Roles are checked through capabilities, never by name.
+_Avoid_: Permission, right, privilege
+
+**Session**:
+The signed-in account in this browser. In the demo it is a mock session in localStorage, not a server login.
+_Avoid_: Login, token
 
 **Patient**:
 The person whose health is being recorded. Uses the app only for a Patient Narration, on the Patient Screen; never sees the SOAP Note or anyone else's record.
