@@ -17,8 +17,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!state) return;
-    // The live demo link opens on the Demo Tour's two Journeys; other pages still ask to sign in.
-    if (!user && !isPublic) router.replace(pathname === "/" ? "/demo" : "/login");
+    // Signed out, every page leads to the Demo Tour's two Journeys; /login stays reachable from there.
+    if (!user && !isPublic) router.replace("/demo");
     if (user && pathname === "/login") router.replace("/");
   }, [state, user, isPublic, pathname, router]);
 

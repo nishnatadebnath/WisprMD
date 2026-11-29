@@ -1,6 +1,7 @@
 "use client";
 
-import { AudioLines } from "lucide-react";
+import { ArrowRight, AudioLines } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ROLE_LABELS } from "@/domain/roles";
@@ -39,6 +40,13 @@ export default function LoginPage() {
             This is a mock sign-in for the hackathon. Accounts and passwords live in this browser only; nothing is sent
             anywhere and the data is synthetic.
           </p>
+          <Link
+            href="/demo"
+            className="press mt-4 inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-line-strong bg-card px-4 text-sm font-medium hover:bg-raised"
+          >
+            Take the guided demo instead
+            <ArrowRight size={16} strokeWidth={1.75} aria-hidden />
+          </Link>
         </div>
 
         <div className="rounded-2xl border border-line bg-card p-6">

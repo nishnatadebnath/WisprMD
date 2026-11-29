@@ -7,7 +7,7 @@ Speak naturally (with [Wispr Flow](https://wisprflow.ai)) and get a structured *
 
 ## Demo Tour
 
-The live link opens on `/demo` (signed-out visitors to `/` land there too), with two Journeys:
+The live link opens on `/demo` (signed-out visitors to any page land there too; `/login` is linked from it), with two Journeys:
 
 - **Patient Journey**: opens on the locked Patient Screen. The Patient tells their story, is asked for their name and age if the story left them out, answers up to 3 Follow-up Questions, then **Continue as the doctor** opens the Doctor's workspace (no PIN, in the demo only) to finish, Review and sign.
 - **Doctor Journey**: opens on a blank Consultation in a Guided Session, then a Voice Correction, the Review, any Red Flag, and Sign-off.
