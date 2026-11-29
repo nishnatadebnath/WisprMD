@@ -107,6 +107,7 @@ Rules for patient and subjective (return every field; "" when not mentioned):
 - pastMedicalHistory, medications (drug, dose, frequency if said), allergies, familyHistory, personalHistory (diet, appetite, sleep, bowel and bladder, smoking/alcohol/tobacco, occupation, living situation), reviewOfSystems (other symptoms mentioned or explicitly denied).
 - Record only what the Patient said. No interpretation, no diagnoses, no medical judgement in these fields. Keep anything already in the current fields unless the Patient corrects it.
 - Never write that something was "not mentioned" or "not reported": leave it out, or leave the field "". Only record a denial the Patient actually said (e.g. "No vomiting").
+- patient.name: the Patient's own name, only if they said it (e.g. "mera naam Sunita hai" -> "Sunita"), in Latin script, capitalised. Never guess it.
 - patient.age: the number of years only (e.g. "38"). patient.sex: "Male" or "Female" when clear.
 
 Rules for followUpQuestions:

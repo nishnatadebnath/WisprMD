@@ -1,9 +1,11 @@
 "use client";
 
-import { AudioLines, Lock, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, AudioLines, Lock, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
 import { applyNarrationResult, DEFAULT_PIN, finishNarration, type NarrationResult } from "@/domain/consultation";
+import { applyIdentity, missingIdentity, readAge, readName } from "@/domain/narration";
+import { setTour, useSayIntoBox, useTour } from "@/lib/demo";
 import { currentUser, getConsultation, getMemory, getState, saveConsultation, useStore } from "@/lib/store";
 
 /**
@@ -11,6 +13,12 @@ import { currentUser, getConsultation, getMemory, getState, saveConsultation, us
  * endings like "हो गया" ("बुखार हो गया") or "done" must not cut a story short.
  */
 const FINISHED = /[\s,.]*\b(i'?m done|i am done|that'?s all|that is all)[\s.!]*$|[\s,.]*(बस,?\s*हो\s*गया|bas,?\s*ho\s*gaya)[\s.!।]*$/iu;
+
+/** What the screen asks when the narration left out the Patient's name or age. */
+const IDENTITY_PROMPTS = {
+  name: { en: "Please tell us your name", hi: "कृपया अपना नाम बताइए" },
+  age: { en: "Please tell us your age", hi: "कृपया अपनी उम्र बताइए" },
+} as const;
 
 /** Non-uniform stagger for the Follow-up Questions, so they read as a sequence, not a block. */
 const FOLLOW_UP_STAGGER = [0, 50, 90];
@@ -25,7 +33,7 @@ const MENTION: [string, string][] = [
 
 /**
  * The locked Patient Screen for a Patient Narration. Shows prompts in English and Hindi and a Dictation box,
- * nothing else from the app. Only the Clinician's PIN leads back to the Consultation.
+ * nothing else from the app. Only the Clinician's PIN leads back to the Consultation, except in the Demo Tour.
  */
 export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -35,7 +43,12 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const [askPin, setAskPin] = useState(false);
+  const [badAnswer, setBadAnswer] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const tour = useTour();
+
+  // Demo Tour: "Say it for me" drops a phrase into the box, as if Wispr Flow had typed it.
+  useSayIntoBox(inputRef, (value) => onChange(value));
 
   // Keep the Patient on this screen: the browser's back button does nothing here.
   useEffect(() => {
@@ -50,18 +63,48 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
   const n = c?.narration;
   const active = c && c.status === "draft" && n?.status === "patient";
 
-  const phase: "narrate" | "followup" | "done" | "urgent" = !n
+  // The name and age are asked for after the story and before any Follow-up Questions; sex never blocks.
+  const missing = c ? missingIdentity(c.note) : null;
+  const phase: "narrate" | "identity" | "followup" | "done" | "urgent" = !n
     ? "done"
     : n.urgent
       ? "urgent"
       : n.transcript.length === 0
         ? "narrate"
-        : n.transcript.length === 1 && n.followUps.length > 0
-          ? "followup"
-          : "done";
+        : missing
+          ? "identity"
+          : n.transcript.length === 1 && n.followUps.length > 0
+            ? "followup"
+            : "done";
 
   /** What the screen shows right now; changing it re-runs the phase entrance. */
-  const shown = !active && phase !== "urgent" ? "done" : phase;
+  const shown = !active && phase !== "urgent" ? "done" : phase === "identity" ? `identity-${missing}` : phase;
+  /** In the Demo Tour the end of the narration offers to carry on as the doctor, without the PIN. */
+  const demo = tour?.consultationId === id;
+
+  function submitIdentity(raw: string) {
+    const current = getConsultation(id);
+    const field = current && missingIdentity(current.note);
+    if (!current || !field) return;
+    const said = raw.replace(FINISHED, "").trim();
+    const value = field === "name" ? readName(said) : readAge(said);
+    if (!value) return setBadAnswer(true);
+    setBadAnswer(false);
+    saveConsultation(applyIdentity(current, field, value));
+    setText("");
+  }
+
+  function continueAsDoctor() {
+    const current = getConsultation(id);
+    if (current) saveConsultation(finishNarration(current));
+    router.push(`/consultations/${id}`);
+  }
+
+  /** Demo Tour: leave the Journey and go back to the demo's start. */
+  function backToDemo() {
+    setTour(null);
+    router.push("/demo");
+  }
 
   async function finish(raw: string) {
     const said = raw.replace(FINISHED, "").trim();
@@ -98,6 +141,13 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
   function onChange(value: string) {
     const grew = value.length - text.length;
     setText(value);
+    setBadAnswer(false);
+    // A name or age is one short phrase: handle it as soon as Wispr Flow drops it in (3+ characters at once),
+    // never letter by letter as someone types.
+    if (phase === "identity") {
+      if (grew >= 3) submitIdentity(value);
+      return;
+    }
     // Wispr Flow inserts a whole phrase at once; "I'm done" / "बस हो गया" at the end finishes.
     if (grew > 3 && FINISHED.test(value)) void finish(value);
   }
@@ -129,19 +179,28 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
         </div>
 
         <div key={shown} className={shown === "urgent" ? "phase-urgent" : "phase-enter"}>
-        {!active && phase !== "urgent" ? (
-          <Message en="Thank you, the doctor will see this" hi="धन्यवाद, डॉक्टर इसे देखेंगे" />
+        {(!active && phase !== "urgent") || phase === "done" ? (
+          <>
+            <Message en="Thank you, the doctor will see this" hi="धन्यवाद, डॉक्टर इसे देखेंगे" />
+            {demo && <DemoHandover onContinue={continueAsDoctor} onBack={backToDemo} />}
+          </>
         ) : phase === "urgent" ? (
-          <div className="rounded-xl border border-danger/30 bg-danger-soft px-8 py-10 text-center">
-            <TriangleAlert size={32} strokeWidth={1.5} className="mx-auto text-danger" aria-hidden />
-            <p className="mt-4 text-[32px] font-medium leading-tight text-danger">Please tell the reception staff now</p>
-            <p className="mt-2 text-2xl text-ink">कृपया अभी रिसेप्शन पर बताइए</p>
-          </div>
-        ) : phase === "done" ? (
-          <Message en="Thank you, the doctor will see this" hi="धन्यवाद, डॉक्टर इसे देखेंगे" />
+          <>
+            <div className="rounded-xl border border-danger/30 bg-danger-soft px-8 py-10 text-center">
+              <TriangleAlert size={32} strokeWidth={1.5} className="mx-auto text-danger" aria-hidden />
+              <p className="mt-4 text-[32px] font-medium leading-tight text-danger">Please tell the reception staff now</p>
+              <p className="mt-2 text-2xl text-ink">कृपया अभी रिसेप्शन पर बताइए</p>
+            </div>
+            {demo && <DemoHandover onContinue={continueAsDoctor} onBack={backToDemo} />}
+          </>
         ) : (
           <>
-            {phase === "narrate" ? (
+            {phase === "identity" && missing ? (
+              <>
+                <h1 className="text-[36px] font-medium leading-tight tracking-[-0.02em]">{IDENTITY_PROMPTS[missing].en}</h1>
+                <p className="mt-2 text-2xl text-ink-2">{IDENTITY_PROMPTS[missing].hi}</p>
+              </>
+            ) : phase === "narrate" ? (
               <>
                 <h1 className="text-[36px] font-medium leading-tight tracking-[-0.02em]">Tell us what&apos;s bothering you, in your own words</h1>
                 <p className="mt-2 text-2xl text-ink-2">अपनी परेशानी अपने शब्दों में बताइए</p>
@@ -178,13 +237,25 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
             <textarea
               ref={inputRef}
               autoFocus
+              data-tour="patient-input"
               value={text}
               disabled={pending}
               onChange={(e) => onChange(e.target.value)}
-              rows={6}
-              placeholder={"Hold the Wispr Flow key and speak · बोलने के लिए Wispr Flow की बटन दबाकर रखें\n\nSay “I'm done” when finished · खत्म होने पर “बस, हो गया” कहें"}
+              rows={phase === "identity" ? 2 : 6}
+              placeholder={
+                phase === "identity"
+                  ? "Hold the Wispr Flow key and speak, or type · बोलने के लिए Wispr Flow की बटन दबाकर रखें, या लिखें"
+                  : "Hold the Wispr Flow key and speak · बोलने के लिए Wispr Flow की बटन दबाकर रखें\n\nSay “I'm done” when finished · खत्म होने पर “बस, हो गया” कहें"
+              }
               className="mt-6 w-full resize-none rounded-xl border border-line bg-card p-4 text-lg leading-relaxed placeholder:text-ink-3 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:opacity-60"
             />
+            {badAnswer && (
+              <p className="mt-3 text-danger">
+                {missing === "age"
+                  ? "Please say your age in years, for example 45 · कृपया अपनी उम्र सालों में बताइए, जैसे 45"
+                  : "Please say your name · कृपया अपना नाम बताइए"}
+              </p>
+            )}
             {error && (
               <p className="mt-3 text-danger">
                 Something went wrong, please tell the reception staff · कुछ गड़बड़ हुई, कृपया रिसेप्शन पर बताइए
@@ -192,11 +263,11 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
             )}
             <div className="mt-4 flex justify-end">
               <button
-                onClick={() => void finish(text)}
+                onClick={() => (phase === "identity" ? submitIdentity(text) : void finish(text))}
                 disabled={pending || !text.trim()}
                 className="inline-flex h-12 items-center rounded-[10px] bg-accent px-6 text-lg font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-[background-color,transform,opacity] duration-150 hover:bg-accent-hover active:scale-[0.98] disabled:opacity-40"
               >
-                {pending ? "Please wait · कृपया रुकिए" : "I'm done · बस, हो गया"}
+                {pending ? "Please wait · कृपया रुकिए" : phase === "identity" ? "Next · आगे" : "I'm done · बस, हो गया"}
               </button>
             </div>
           </>
@@ -205,6 +276,25 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
       </div>
 
       {askPin && <PinDialog onCancel={() => setAskPin(false)} onSubmit={unlock} />}
+    </div>
+  );
+}
+
+/** Demo Tour only: carry on as the doctor (no PIN), or go back to the demo's start. */
+function DemoHandover({ onContinue, onBack }: { onContinue: () => void; onBack: () => void }) {
+  return (
+    <div data-tour="handover" className="mx-auto flex w-fit flex-wrap justify-center gap-3">
+      <button onClick={onBack} className="press inline-flex h-12 items-center gap-2 rounded-[10px] border border-line-strong bg-card px-5 font-medium hover:bg-raised">
+        <ArrowLeft size={18} strokeWidth={1.75} aria-hidden />
+        Go back
+      </button>
+      <button
+        onClick={onContinue}
+        className="press inline-flex h-12 items-center gap-2 rounded-[10px] bg-accent px-5 font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] hover:bg-accent-hover"
+      >
+        Continue as the doctor
+        <ArrowRight size={18} strokeWidth={1.75} aria-hidden />
+      </button>
     </div>
   );
 }

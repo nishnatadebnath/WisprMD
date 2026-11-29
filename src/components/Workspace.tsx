@@ -38,6 +38,7 @@ import { SAMPLE_DICTATIONS } from "@/domain/samples";
 import { FIELD_LABELS, FIELD_QUESTIONS, SECTIONS, soapNoteAsText, type FieldPath, type SectionKey } from "@/domain/soap";
 import { bestMatch, parseVoiceCommand } from "@/domain/voiceCommands";
 import { deleteConsultation, getConsultation, getMemory, getState, saveConsultation, setMemory, type State } from "@/lib/store";
+import { useSayIntoBox } from "@/lib/demo";
 import { signerOf, type User } from "@/domain/user";
 
 /** Saying (or typing) one of these at the end of a Dictation submits it. */
@@ -247,6 +248,9 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
     }
   }
 
+  // Demo Tour: "Say it for me" drops a phrase into the Dictation box, as if Wispr Flow had typed it.
+  useSayIntoBox(inputRef, onChange);
+
   function onChange(value: string) {
     const grew = value.length - text.length;
     setText(value);
@@ -315,7 +319,7 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
       <div className="grid flex-1 items-start gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)_minmax(0,3.5fr)]">
         {/* ---- Dictation: the "before". Pinned, so the prompt stays in view while the note scrolls. ---- */}
         <section className="no-print flex flex-col gap-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto">
-          <div className="rounded-xl border border-line bg-card p-4">
+          <div data-tour="dictation" className="rounded-xl border border-line bg-card p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-medium">Dictation</h2>
               <div ref={sampleMenuRef} className="relative flex items-center gap-3">
@@ -449,6 +453,7 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
 
         {/* ---- Guidance ---- */}
         <aside className="no-print flex flex-col gap-4">
+          <div data-tour="sign-off" data-confirming={confirming || undefined}>
           <SignOffPanel
             c={c}
             blocker={blocker}
@@ -459,7 +464,10 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
             onConfirm={doSignOff}
             clinicianName={user.name}
           />
-          <RedFlagsPanel flags={c.redFlags} locked={signed} onDismiss={(k) => saveC(dismissRedFlag(latest(), k))} />
+          </div>
+          <div data-tour="red-flags">
+            <RedFlagsPanel flags={c.redFlags} locked={signed} onDismiss={(k) => saveC(dismissRedFlag(latest(), k))} />
+          </div>
           <ProblemsPanel
             problems={signed ? [] : (c.possibleProblems ?? [])}
             accepted={c.note.assessment.impression}
@@ -552,7 +560,7 @@ function SoapNoteView({
   const empty = !hasContent(c) && !guidedOn;
 
   return (
-    <section className="print-full relative rounded-xl border border-line bg-card px-6 pb-6 pt-5">
+    <section data-tour="soap-note" className="print-full relative rounded-xl border border-line bg-card px-6 pb-6 pt-5">
       <div className="mb-5 flex items-center justify-between gap-4">
         <div className="flex items-baseline gap-3">
           <h2 className="text-lg font-medium">SOAP Note</h2>
@@ -948,7 +956,7 @@ function scrollIntoViewOnce(el: HTMLDivElement | null) {
   el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
-/** The Guided Session switch (experimental). */
+/** The Guided Session switch: on by default, off for free Dictation. */
 function GuidedSwitch({ on, disabled, onToggle }: { on: boolean; disabled: boolean; onToggle: () => void }) {
   return (
     <button
@@ -956,7 +964,7 @@ function GuidedSwitch({ on, disabled, onToggle }: { on: boolean; disabled: boole
       aria-checked={on}
       disabled={disabled}
       onClick={onToggle}
-      title="Guided Session (experimental): one field at a time"
+      title="Guided Session: one field at a time. Switch off for free Dictation."
       className="inline-flex h-8 items-center gap-2 rounded-lg px-1.5 text-[13px] text-ink-2 transition-colors duration-150 hover:text-ink disabled:opacity-40"
     >
       <span className={`relative h-4 w-7 rounded-full transition-colors duration-150 ${on ? "bg-accent" : "bg-line-strong"}`}>

@@ -1,6 +1,6 @@
-# Guided Session (experimental)
+# Guided Session
 
-Status: designed, not built. Terms (Guided Session, Guided Path, Current Field, Jump, Section Cue, Learned Cue, Gap, Review) are defined in [GLOSSARY.md](../../GLOSSARY.md).
+Status: built, on by default. Terms (Guided Session, Guided Path, Current Field, Jump, Section Cue, Learned Cue, Gap, Review) are defined in [GLOSSARY.md](../../GLOSSARY.md).
 
 ## Why
 
@@ -8,7 +8,8 @@ Free Dictation works best for a Clinician who already speaks in sections. A Guid
 
 ## Switching it on
 
-- A switch on each Consultation, **off by default**, that the Clinician can flip **at any time**, including midway (start free, finish guided, or the reverse).
+- A switch on each Consultation, **on by default** for every new Consultation, that the Clinician can flip **at any time**, including midway (start free, finish guided, or the reverse).
+- After a Patient Narration is handed back, the Current Field moves to the first field the narration left empty.
 - Free Dictation is unchanged when the switch is off.
 
 ## How it behaves

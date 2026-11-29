@@ -3,7 +3,7 @@ import { cleanSpoken, cueCount, exactCue, leadingCue, type LearnedCue } from "./
 import { FIELD_LABELS, fieldValue, type FieldPath, type SoapNote } from "./soap";
 
 /**
- * Guided Session (experimental): the app prompts for one field at a time along the Guided Path,
+ * Guided Session (on by default): the app prompts for one field at a time along the Guided Path,
  * and every phrase goes, verbatim, into the Current Field. No AI call while dictating.
  * See docs/design/guided-session.md.
  */

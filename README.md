@@ -5,6 +5,15 @@ Speak naturally (with [Wispr Flow](https://wisprflow.ai)) and get a structured *
 
 > Hackathon demo · synthetic data only · **not for clinical use**.
 
+## Demo Tour
+
+The live link opens on `/demo` (signed-out visitors to `/` land there too), with two Journeys:
+
+- **Patient Journey**: opens on the locked Patient Screen. The Patient tells their story, is asked for their name and age if the story left them out, answers up to 3 Follow-up Questions, then **Continue as the doctor** opens the Doctor's workspace (no PIN, in the demo only) to finish, Review and sign.
+- **Doctor Journey**: opens on a blank Consultation in a Guided Session, then a Voice Correction, the Review, any Red Flag, and Sign-off.
+
+A small card coaches each Tour Step and moves on by itself once the step is done; **Say it for me** drops in a sample phrase as Wispr Flow would, so the tour works without Flow. Starting a Journey resets the demo data in that browser.
+
 ## Demo accounts and roles
 
 This build has a **mock sign-in**: accounts and sessions live in `localStorage`, and passwords are stored in plain text. That is deliberate for the hackathon demo and is not authentication.
@@ -40,6 +49,7 @@ On a draft Consultation, **Hand to patient** opens a locked Patient Screen. The 
 npm install
 cp .env.example .env.local   # then add your GEMINI_API_KEY
 npm run dev
+npm test                     # domain tests (Vitest)
 ```
 
 Open http://localhost:3000 and sign in with one of the demo accounts. Data is kept in your browser (localStorage); **Reset demo data** (Admin only) restores the synthetic patients.

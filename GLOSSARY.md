@@ -91,9 +91,9 @@ _Avoid_: Custom keyword, alias
 A specific clinical word the Clinician used (a symptom, finding, drug or diagnosis, e.g. "dyspnoea") that must appear exactly as spoken and is never reworded by the AI. Once locked it never changes on its own; only the Clinician can remove it.
 _Avoid_: Keyword, protected word
 
-**Guided Session** _(experimental)_:
-A way of taking a Consultation, switched on by the Clinician, where the app prompts for one field at a time along the Guided Path and moves the Current Field on each time a phrase is spoken. The other way is free Dictation.
-_Avoid_: Guided mode, wizard, form mode
+**Guided Session**:
+The default way of taking a Consultation, which the Clinician can switch off: the app prompts for one field at a time along the Guided Path and moves the Current Field on each time a phrase is spoken. The other way is free Dictation.
+_Avoid_: Guided mode (and never Demo Tour), wizard, form mode
 
 **Guided Path**:
 The fixed order of fields a Guided Session walks through: Name, Age, Sex, Chief complaint, History of present illness, Medications, Allergies, Vitals, Examination, Assessment, Plan. Other fields are reached only by a Jump.
@@ -118,11 +118,11 @@ _Avoid_: Validation, audit, final check
 ## Patient Narration
 
 **Patient Narration**:
-The Patient telling their own story, in their own words and language, before the Consultation, which becomes a draft of the Subjective section for the Clinician to verify.
+The Patient telling their own story, in their own words and language, before the Consultation, which becomes a draft of the Subjective section for the Clinician to verify. It cannot finish until the Patient's name and age are known; sex is taken if given but never required.
 _Avoid_: Intake, self-report, questionnaire
 
 **Patient Screen**:
-The locked screen a device shows after the Clinician hands it to the Patient: prompts in English and Hindi and a Dictation box, and nothing else from the app.
+The locked screen a device shows after the Clinician hands it to the Patient: prompts in English and Hindi and a Dictation box, and nothing else from the app. Only the Clinician's PIN leads back, except in the Demo Tour, whose end screen also offers to continue as the doctor.
 _Avoid_: Kiosk, patient mode, portal
 
 **Follow-up Question**:
@@ -180,3 +180,17 @@ _Avoid_: Trend, improvement
 **Patient Summary** _(later)_:
 A plain-language version of the SOAP Note written for the Patient.
 _Avoid_: Discharge note, handout
+
+## Demo
+
+**Demo Tour**:
+An interactive walkthrough for showing the app to an audience, which coaches the viewer one Tour Step at a time through a Journey. Not a way of taking a Consultation.
+_Avoid_: Guided mode, guided session, tutorial
+
+**Journey**:
+One of the two starting points of the Demo Tour. **Patient Journey**: begins with the Patient Screen and a Patient Narration, then continues as the Doctor. **Doctor Journey**: begins as the Doctor on a new Consultation, with no Patient Narration.
+_Avoid_: Flow, staff journey (Staff has no clinical access)
+
+**Tour Step**:
+One instruction of a Journey, finished when the viewer does what it asks.
+_Avoid_: Slide, stage

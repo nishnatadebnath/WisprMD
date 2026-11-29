@@ -11,7 +11,7 @@ import {
   type SoapNote,
   SoapNoteSchema,
 } from "./soap";
-import type { GuidedState } from "./guided";
+import { nextField, type GuidedState } from "./guided";
 
 // ---------- Records ----------
 
@@ -142,12 +142,22 @@ export type Consultation = {
   signedAt?: string;
 };
 
-export function newConsultation(ids: { id: string; caseId: string; patientId: string; doctorId: string }, now: string): Consultation {
+/**
+ * Every new Consultation starts in a Guided Session; the Clinician can switch it off for free Dictation.
+ * A known Patient's details on file start the note, so nobody is asked again for them.
+ */
+export function newConsultation(
+  ids: { id: string; caseId: string; patientId: string; doctorId: string },
+  now: string,
+  patient?: SoapNote["patient"],
+): Consultation {
+  const note = { ...emptySoapNote(), ...(patient && { patient }) };
   return {
     ...ids,
     createdAt: now,
     dictations: [],
-    note: emptySoapNote(),
+    guided: { on: true, current: nextField(note, []), skipped: [], history: [] },
+    note,
     fieldSources: {},
     aiGaps: [],
     dismissedGapKeys: [],
@@ -303,8 +313,11 @@ export function applyNarrationResult(c: Consultation, said: string, result: Narr
   };
 }
 
+/** Hands the device back. A running Guided Session moves on past the fields the Patient Narration filled. */
 export function finishNarration(c: Consultation): Consultation {
-  return c.narration ? { ...c, narration: { ...c.narration, status: "done" } } : c;
+  if (!c.narration) return c;
+  const guided = c.guided?.on ? { ...c.guided, current: nextField(c.note, c.guided.skipped) } : c.guided;
+  return { ...c, guided, narration: { ...c.narration, status: "done" } };
 }
 
 /** The Clinician accepts a Possible Problem: it is added to the Assessment as their own. */

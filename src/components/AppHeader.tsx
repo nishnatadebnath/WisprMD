@@ -16,7 +16,7 @@ export function AppHeader() {
   const pathname = usePathname();
 
   // The Patient Screen and the login page show nothing else from the app.
-  if (pathname.startsWith("/narrate/") || pathname === "/login") return null;
+  if (pathname.startsWith("/narrate/") || pathname === "/login" || pathname === "/demo") return null;
 
   const user = state ? currentUser(state) : null;
   const remembered =

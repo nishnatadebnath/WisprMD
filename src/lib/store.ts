@@ -254,6 +254,7 @@ export function startConsultation(patientId?: string, doctorId?: string): string
   const consultation = newConsultation(
     { id: consultationId, caseId: kase.id, patientId: patient.id, doctorId: doctor.id },
     now(),
+    { name: patient.name, age: patient.age, sex: patient.sex },
   );
   save({
     ...s,

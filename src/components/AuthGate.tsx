@@ -12,12 +12,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const state = useStore();
   const pathname = usePathname();
   const router = useRouter();
-  const isPublic = pathname === "/login" || pathname.startsWith("/narrate/");
+  const isPublic = pathname === "/login" || pathname === "/demo" || pathname.startsWith("/narrate/");
   const user = state ? currentUser(state) : null;
 
   useEffect(() => {
     if (!state) return;
-    if (!user && !isPublic) router.replace("/login");
+    // The live demo link opens on the Demo Tour's two Journeys; other pages still ask to sign in.
+    if (!user && !isPublic) router.replace(pathname === "/" ? "/demo" : "/login");
     if (user && pathname === "/login") router.replace("/");
   }, [state, user, isPublic, pathname, router]);
 
