@@ -36,7 +36,7 @@ import { learnFromLeftover } from "@/domain/memory";
 import { parseDictation } from "@/domain/parser";
 import { SAMPLE_DICTATIONS } from "@/domain/samples";
 import { FIELD_LABELS, FIELD_QUESTIONS, SECTIONS, soapNoteAsText, type FieldPath, type SectionKey } from "@/domain/soap";
-import { bestMatch, parseVoiceCommand } from "@/domain/voiceCommands";
+import { bestMatch, parseVoiceCommand, splitTrailingSign } from "@/domain/voiceCommands";
 import { deleteConsultation, getConsultation, getMemory, getState, saveConsultation, setMemory, type State } from "@/lib/store";
 import { useSayIntoBox } from "@/lib/demo";
 import { useDictationTarget } from "@/lib/dictationTarget";
@@ -54,6 +54,8 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
   const [toast, setToastState] = useState<(Toast & { id: number; leaving?: boolean }) | null>(null);
   const setToast = (t: Toast | null) => setToastState(t ? { ...t, id: Date.now() + Math.random() } : null);
   const [confirming, setConfirming] = useState(false);
+  /** A "confirm" said while the Review before Sign-off was still running: signs once the Review comes back clean. */
+  const confirmQueued = useRef(false);
   const [showSamples, setShowSamples] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const sampleMenuRef = useRef<HTMLDivElement>(null);
@@ -128,14 +130,18 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
         current = applyReview(latest(), sent, result);
         saveC(current);
       } catch (e) {
+        confirmQueued.current = false;
         return setToast({ kind: "error", message: `Review failed: ${(e as Error).message}` });
       } finally {
         setPending(null);
       }
     }
+    const queued = confirmQueued.current;
+    confirmQueued.current = false;
     const after = signOffBlocker(current);
     if (after) return setToast({ kind: "error", message: `Review done. ${after}` });
     if (needsReview(current)) return setToast({ kind: "info", message: "The note changed during the Review. Say “sign the note” again." });
+    if (queued) return doSignOff();
     setConfirming(true);
   }
 
@@ -143,7 +149,7 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
     const input = raw.replace(SUBMIT_TRIGGER, "").trim();
     if (!input || pending) return;
 
-    const command = parseVoiceCommand(input);
+    const command = parseVoiceCommand(input, { confirming });
     if (command) {
       switch (command.type) {
         case "sign":
@@ -199,12 +205,24 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
     if (signed) return setToast({ kind: "error", message: "This SOAP Note is Signed and locked." });
     setConfirming(false);
 
+    // "… twice daily. Sign the note.": place the Dictation first, then start the Sign-off.
+    const beforeSign = splitTrailingSign(input);
+    if (beforeSign) {
+      if (await dictate(beforeSign)) await requestSignOff();
+      return;
+    }
+    await dictate(input);
+  }
+
+  /** Places a Dictation in the note. Resolves to false when part of it could not be placed. */
+  async function dictate(input: string): Promise<boolean> {
     // Guided Session: the phrase goes, verbatim, into the Current Field. No AI call.
     const guided = handleGuidedPhrase(latest(), input, getMemory(getState(), user.id).learnedCues);
     if (guided) {
       saveC(guided.consultation);
       setText("");
-      return setToast({ kind: "info", message: describeOutcome(guided.outcome) });
+      setToast({ kind: "info", message: describeOutcome(guided.outcome) });
+      return true;
     }
 
     // 1. The local parser: no AI call.
@@ -215,7 +233,8 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
     setText("");
     const placedHere = new Set(parsed.placements.map((p) => p.path)).size;
     if (!parsed.leftover) {
-      return setToast({ kind: "success", message: `Placed ${placedHere} ${placedHere === 1 ? "field" : "fields"} from your words · no AI call` });
+      setToast({ kind: "success", message: `Placed ${placedHere} ${placedHere === 1 ? "field" : "fields"} from your words · no AI call` });
+      return true;
     }
 
     // 2. Only the Leftover goes to the AI.
@@ -239,10 +258,12 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
         next.keptWording.length ? "kept your wording" : "",
       ].filter(Boolean);
       setToast({ kind: "success", message: parts.join(" · ") });
+      return true;
     } catch (e) {
       // The parsed part is kept; put the Leftover back so the Clinician can retry it.
       setText(parsed.leftover);
       setToast({ kind: "error", message: `${placedHere ? `${placedHere} fields placed, but the` : "The"} AI couldn't place the rest: ${(e as Error).message}` });
+      return false;
     } finally {
       setPending(null);
       inputRef.current?.focus();
@@ -255,11 +276,23 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
   useDictationTarget(inputRef, {
     box: signed ? "signed" : pending ? "busy" : "ready",
     onChange,
-    onBlocked: (reason) =>
+    onBlocked: (reason, phrase) => {
+      // While the Review before Sign-off runs, an explicit "confirm" is remembered and "cancel" forgets it.
+      // The prompt is not showing yet, so a stray "ok" or a repeated "sign the note" never queues a Sign-off.
+      const command = reason === "busy" && pending === "reviewing" ? parseVoiceCommand(phrase) : null;
+      if (command?.type === "confirm") {
+        confirmQueued.current = true;
+        return setToast({ kind: "info", message: "Confirmed: signing as soon as the Review is done" });
+      }
+      if (command?.type === "cancel") {
+        confirmQueued.current = false;
+        return setToast({ kind: "info", message: "Sign-off cancelled: the Review will still finish" });
+      }
       setToast({
         kind: "info",
         message: reason === "signed" ? "This SOAP Note is Signed: Dictation not added" : "Still working on your last words: say that again in a moment",
-      }),
+      });
+    },
   });
 
   function onChange(value: string) {
@@ -271,7 +304,7 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
     if (guidedOn) {
       // Guided Session: every phrase Flow drops in is handled at once, so the Current Field moves on.
       if (grew >= 2) void submit(value);
-    } else if (grew > 3 && (SUBMIT_TRIGGER.test(value) || parseVoiceCommand(value))) void submit(value);
+    } else if (grew >= 2 && (SUBMIT_TRIGGER.test(value) || parseVoiceCommand(value, { confirming }) || splitTrailingSign(value))) void submit(value);
   }
 
   return (
@@ -835,7 +868,7 @@ function SignOffPanel(props: {
     return (
       <Panel key="confirm" tone="accent" className="panel-swap">
         <div className="font-medium">Sign off as {props.clinicianName}?</div>
-        <p className="mt-1 text-sm text-ink-2">Say “confirm” or click below. The SOAP Note will be locked.</p>
+        <p className="mt-1 text-sm text-ink-2">Say “confirm” or “yes”, or click below. The SOAP Note will be locked.</p>
         <div className="mt-4 flex gap-2">
           <button
             onClick={props.onConfirm}

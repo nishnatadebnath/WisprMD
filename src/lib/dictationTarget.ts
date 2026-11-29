@@ -29,7 +29,8 @@ export function useDictationTarget(
     box: BoxState;
     /** Called with the box's new value, as a Wispr Flow insert into the box would. */
     onChange: (value: string) => void;
-    onBlocked: (reason: BlockedReason) => void;
+    /** Called with the phrase that could not be added, so a command in it can still be heard. */
+    onBlocked: (reason: BlockedReason, phrase: string) => void;
   },
 ) {
   const latest = useRef({ box, onChange, onBlocked });
@@ -79,7 +80,7 @@ export function useDictationTarget(
       if (route.to === "leave") return;
       e.preventDefault();
       if (route.to === "blocked") {
-        latest.current.onBlocked(route.reason);
+        latest.current.onBlocked(route.reason, phrase);
         return;
       }
       const before = el.value.trimEnd();

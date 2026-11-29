@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyNarrationResult, finishNarration, newConsultation, startNarration, type NarrationResult } from "./consultation";
 import { emptySoapNote } from "./soap";
+import { handleGuidedPhrase } from "./guided";
 
 const fresh = () => newConsultation({ id: "c1", caseId: "k1", patientId: "p1", doctorId: "d1" }, "2026-11-29T10:00:00Z");
 
@@ -36,4 +37,16 @@ describe("Guided Session for a known Patient", () => {
     expect(c.note.patient).toEqual({ name: "Meera Iyer", age: "45", sex: "" });
     expect(c.guided?.current).toBe("patient.sex");
   });
+});
+
+describe("Skipping the Current Field by voice", () => {
+  it.each(["Skip.", "Skip this.", "Next question.", "Pass.", "Leave it.", "Not applicable.", "NA.", "Chhodo.", "Aage.", "छोड़ो।"])(
+    "“%s” moves past the Current Field and writes nothing",
+    (phrase) => {
+      const c = fresh();
+      const result = handleGuidedPhrase(c, phrase, []);
+      expect(result?.outcome).toEqual({ kind: "skipped", path: "patient.name" });
+      expect(result?.consultation.note.patient.name).toBe("");
+    },
+  );
 });

@@ -411,9 +411,20 @@ export function editField(c: Consultation, path: FieldPath, value: string): Cons
   };
 }
 
-/** True when the note has changed since its last Review (or was never Reviewed). */
+/**
+ * Sign-off needs a Review of the note as it stands. An edit that changes only whitespace, punctuation
+ * or letter case cannot change a Red Flag, so it needs no fresh Review (and no AI call).
+ */
 export function needsReview(c: Consultation): boolean {
-  return c.reviewedNote !== JSON.stringify(c.note);
+  if (!c.reviewedNote) return true;
+  if (c.reviewedNote === JSON.stringify(c.note)) return false;
+  return reviewKey(JSON.parse(c.reviewedNote) as SoapNote) !== reviewKey(c.note);
+}
+
+function reviewKey(note: SoapNote): string {
+  const fields = Object.values(note).flatMap((section) => Object.values(section as Record<string, string>));
+  // Only spacing and plain punctuation are ignored: clinical symbols (+ - < > ? / %) still count as a change.
+  return JSON.stringify(fields.map((v) => (v ?? "").toLowerCase().replace(/[\s.,;:!"'“”‘’()[\]]+/g, " ").trim()));
 }
 
 function toGaps(gaps: { key: string; question: string }[]): Gap[] {

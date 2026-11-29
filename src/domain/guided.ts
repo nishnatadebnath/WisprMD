@@ -1,4 +1,5 @@
 import type { Consultation, FieldSource } from "./consultation";
+import { isGuidedSkip } from "./voiceCommands";
 import { cleanSpoken, cueCount, exactCue, leadingCue, type LearnedCue } from "./parser";
 import { FIELD_LABELS, fieldValue, type FieldPath, type SoapNote } from "./soap";
 
@@ -75,7 +76,7 @@ export function handleGuidedPhrase(
   if (!g?.on) return null;
   const word = COMMAND(phrase);
 
-  if (word === "skip") {
+  if (isGuidedSkip(phrase)) {
     if (!g.current) return { consultation: c, outcome: { kind: "nothing-to-skip" } };
     const skipped = [...g.skipped, g.current];
     return done(c, { ...g, skipped, current: nextField(c.note, skipped), history: [...g.history, { kind: "skip", path: g.current }] }, {

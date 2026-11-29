@@ -84,7 +84,7 @@ A spoken word or phrase that announces which field the following words belong to
 _Avoid_: Keyword, tag, trigger
 
 **Learned Cue**:
-A Section Cue the app picked up from the Clinician's own way of speaking (e.g. "presenting with" → Chief complaint), so that it is recognised without the AI next time. Once learned it never changes on its own; only the Clinician can remove it.
+A Section Cue the app picked up from the Clinician's own way of speaking (e.g. "the problem is" → Chief complaint), so that it is recognised without the AI next time. Once learned it never changes on its own; only the Clinician can remove it.
 _Avoid_: Custom keyword, alias
 
 **Locked Term**:

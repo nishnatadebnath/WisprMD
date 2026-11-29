@@ -14,7 +14,8 @@ export type Placement = { path: FieldPath; text: string; mode: "append" | "repla
 
 export type ParseResult = { note: SoapNote; placements: Placement[]; leftover: string };
 
-type Cue = { phrase: string; field: FieldPath; anywhere?: boolean };
+/** `keep`: the cue word is part of what was said ("CVS S1 S2 heard"), so it stays in the field. */
+type Cue = { phrase: string; field: FieldPath; anywhere?: boolean; keep?: boolean };
 
 /**
  * Single English words that are common loanwords in Hinglish ("exam", "plan", "age"…) only count
@@ -36,8 +37,18 @@ const BUILT_IN: Record<string, string[]> = {
     "complaining of",
     "complains of",
     "c/o",
+    "complaints",
+    "complaint of",
+    "presenting with",
+    "presents with",
+    "came with",
+    "comes with",
+    "takleef",
+    "pareshani",
     "मुख्य शिकायत",
     "शिकायत",
+    "तकलीफ",
+    "परेशानी",
   ],
   "subjective.historyOfPresentIllness": [
     "history of present illness",
@@ -45,26 +56,136 @@ const BUILT_IN: Record<string, string[]> = {
     "history of presenting complaint",
     "present illness",
     "hpi",
+    "for the last",
+    "duration",
   ],
-  "subjective.pastMedicalHistory": ["past medical history", "past history", "medical history", "pmh"],
-  "subjective.medications": ["medications", "medication", "current medications", "meds", "drug history", "दवाइयां", "दवाई", "दवा"],
-  "subjective.allergies": ["allergies", "allergy", "allergic to", "drug allergies", "known allergies", "एलर्जी"],
-  "subjective.familyHistory": ["family history", "fhx"],
-  "subjective.personalHistory": ["personal history", "social history", "shx", "habits"],
+  "subjective.pastMedicalHistory": [
+    "past medical history",
+    "past history",
+    "medical history",
+    "pmh",
+    "known case of",
+    "k/c/o",
+    "h/o",
+    "past illness",
+    "comorbidities",
+    "co-morbidities",
+    "purani bimari",
+    "pehle se",
+    "पुरानी बीमारी",
+  ],
+  "subjective.medications": [
+    "medications",
+    "medication",
+    "current medications",
+    "meds",
+    "drug history",
+    "drug hx",
+    "on medication",
+    "currently on",
+    "taking",
+    "dawai",
+    "dawaiyan",
+    "dawa",
+    "दवाइयां",
+    "दवाई",
+    "दवा",
+  ],
+  "subjective.allergies": ["allergies", "allergy", "allergy hai", "allergic to", "drug allergies", "known allergies", "एलर्जी"],
+  "subjective.familyHistory": ["family history", "family hx", "fhx", "in the family", "ghar mein", "parivaar mein", "परिवार में"],
+  "subjective.personalHistory": ["personal history", "social history", "shx", "habits", "smoker", "alcohol", "diet", "sleep", "bowel and bladder"],
   "subjective.reviewOfSystems": ["review of systems", "systemic review", "ros"],
   "objective.vitals": ["vitals", "vital signs"],
-  "objective.examination": ["on examination", "examination", "physical exam", "on exam", "exam", "o/e"],
-  "objective.investigations": ["investigations", "lab results", "test results", "labs"],
-  "assessment.impression": ["assessment", "impression", "provisional diagnosis", "working diagnosis", "diagnosis"],
-  "plan.plan": ["plan", "management", "treatment plan", "advice", "rx"],
+  "objective.examination": [
+    "on examination patient",
+    "on examination",
+    "general examination",
+    "systemic examination",
+    "examination",
+    "physical exam",
+    "on exam",
+    "exam",
+    "o/e",
+    "cvs",
+    "rs",
+    "p/a",
+    "per abdomen",
+    "cns",
+    "jaanch mein",
+    "जांच में",
+  ],
+  "objective.investigations": [
+    "investigations",
+    "lab results",
+    "test results",
+    "labs",
+    "reports",
+    "report shows",
+    "report",
+    "test",
+    "blood test",
+    "cbc",
+    "x-ray",
+    "x ray",
+    "xray",
+    "usg",
+    "ecg",
+    "रिपोर्ट",
+  ],
+  "assessment.impression": [
+    "assessment",
+    "impression",
+    "provisional diagnosis",
+    "working diagnosis",
+    "diagnosis",
+    "dx",
+    "ddx",
+    "differential",
+    "differentials",
+    "probably",
+    "suspected",
+    "case of",
+  ],
+  "plan.plan": [
+    "plan",
+    "management",
+    "treatment plan",
+    "advice",
+    "advised",
+    "advise",
+    "prescribe",
+    "prescribed",
+    "start",
+    "follow up",
+    "follow-up",
+    "review after",
+    "come back",
+    "next visit",
+    "medicines",
+    "rx",
+    "salah",
+    "ilaaj",
+    "dawai likhi",
+    "dobara aana",
+    "सलाह",
+    "इलाज",
+    "फिर से आना",
+  ],
 };
 
+/** Cues whose word belongs in the field ("Smoker for 10 years", "CBC shows Hb 10", "Follow up after 5 days"). */
+const KEEP = new Set([
+  "smoker", "alcohol", "diet", "sleep", "bowel and bladder", "cvs", "rs", "p/a", "per abdomen", "cns",
+  "blood test", "cbc", "x-ray", "x ray", "xray", "usg", "ecg", "probably", "suspected", "start", "follow up",
+  "follow-up", "review after", "come back", "next visit", "for the last", "dobara aana", "फिर से आना",
+]);
+
 /** Abbreviations are unambiguous, so they count anywhere, not only at clause starts. */
-const ANYWHERE = new Set(["c/o", "hpi", "pmh", "fhx", "shx", "ros", "o/e"]);
+const ANYWHERE = new Set(["c/o", "k/c/o", "hpi", "pmh", "fhx", "shx", "ros", "o/e"]);
 
 export function builtInCues(): Cue[] {
   return Object.entries(BUILT_IN).flatMap(([field, phrases]) =>
-    phrases.map((phrase) => ({ phrase, field: field as FieldPath, anywhere: ANYWHERE.has(phrase) })),
+    phrases.map((phrase) => ({ phrase, field: field as FieldPath, anywhere: ANYWHERE.has(phrase), keep: KEEP.has(phrase) })),
   );
 }
 
@@ -102,10 +223,11 @@ function findCueHits(text: string, cues: Cue[]): Hit[] {
       : `(?:^|(?<=[${CLAUSE_END}])${afterHindiAllowed(cue.phrase) ? `|(?<=[${DEVA}]\\s+)` : ""})\\s*(?:${FILLERS}\\s*,?\\s+)*`;
     const re = new RegExp(
       `${lead}(?:${CORRECTION}\\s+(?:the\\s+)?)?(${body})(?:\\s*(?:to|as|with|is|are|was|were|of|में|मे)(?![${WORD}]))?\\s*[:\\-–]?\\s*`,
-      "giu",
+      "giud",
     );
     for (const m of text.matchAll(re)) {
-      hits.push({ start: m.index!, contentStart: m.index! + m[0].length, field: cue.field, replace: Boolean(m[1]) });
+      const contentStart = cue.keep && !m[1] ? m.indices![2][0] : m.index! + m[0].length;
+      hits.push({ start: m.index!, contentStart, field: cue.field, replace: Boolean(m[1]) });
     }
   }
   // Longest/earliest wins: drop hits that start inside another hit's cue.
@@ -143,13 +265,41 @@ function splitShort(content: string): [string, string] {
 
 // ---------- Patterns for text under no cue ----------
 
+const fmtTemp = (value: string, unit?: string) => `Temp ${value}${unit && /^c/i.test(unit) ? "°C" : unit && /^f/i.test(unit) ? "°F" : ""}`;
+
 const VITALS: { re: RegExp; fmt: (m: RegExpMatchArray) => string }[] = [
-  { re: /\b(?:bp|blood pressure)\s*(?:is|of|was)?\s*(\d{2,3})\s*(?:\/|over|by)\s*(\d{2,3})\b/gi, fmt: (m) => `BP ${m[1]}/${m[2]}` },
-  { re: /\b(?:pulse|heart rate|hr|pulse rate)\s*(?:is|of|was)?\s*(\d{2,3})\b(?:\s*(?:bpm|per minute))?/gi, fmt: (m) => `HR ${m[1]}` },
-  { re: /\b(?:temp|temperature)\s*(?:is|of|was)?\s*(\d{2,3}(?:\.\d)?)\s*(?:°\s*)?([cf]|degrees?(?:\s+(?:celsius|fahrenheit))?)?\b/gi, fmt: (m) => `Temp ${m[1]}${m[2] && /^c/i.test(m[2]) ? "°C" : m[2] && /^f/i.test(m[2]) ? "°F" : ""}` },
+  { re: /\b(?:bp|blood pressure|pressure)\s*(?:is|of|was)?\s*(\d{2,3})\s*(?:\/|over|by)\s*(\d{2,3})\b/gi, fmt: (m) => `BP ${m[1]}/${m[2]}` },
+  { re: /बीपी\s*(\d{2,3})\s*(?:\/|बटा|by)\s*(\d{2,3})(?![\p{N}])/gu, fmt: (m) => `BP ${m[1]}/${m[2]}` },
+  { re: /\b(?:pulse|heart rate|hr|pulse rate)\s*(?:is|of|was)?\s*(\d{2,3})\b(?:\s*(?:bpm|per minute|per min|\/min))?/gi, fmt: (m) => `HR ${m[1]}` },
+  // "bukhar 101": only a number that can be a temperature, so "bukhar 3 din se" stays a duration.
+  { re: /(?:\b(?:bukhar|bukhaar|fever of)|बुखार)\s*(?:hai|है|of)?\s*((?:9[5-9]|10[0-7]|3[5-9]|4[0-2])(?:\.\d)?)(?![\p{N}])\s*(?:°\s*)?([cf](?![\p{L}])|degrees?)?/giu, fmt: (m) => fmtTemp(m[1], m[2]) },
+  { re: /\b(blood sugar|sugar|rbs|fbs|ppbs|grbs|cbg)\s*(?:is|of|was)?\s*(\d{2,3})\b(?:\s*mg\s*\/?\s*dl\b)?/gi, fmt: (m) => `${SUGAR[m[1].toLowerCase()] ?? "RBS"} ${m[2]} mg/dL` },
+  { re: /\b(?:height|ht)\s*(?:is|of|was)?\s*(\d{2,3}(?:\.\d+)?)\s*(cm|cms|centimet(?:er|re)s?|ft|feet)?\b/gi, fmt: (m) => `Ht ${m[1]}${m[2] ? (/^(ft|feet)$/i.test(m[2]) ? " ft" : " cm") : ""}` },
+  { re: /\bbmi\s*(?:is|of|was)?\s*(\d{1,2}(?:\.\d)?)\b/gi, fmt: (m) => `BMI ${m[1]}` },
+  { re: /\b(?:temp|temperature)\s*(?:is|of|was)?\s*(\d{2,3}(?:\.\d)?)\s*(?:°\s*)?([cf]|degrees?(?:\s+(?:celsius|fahrenheit))?)?\b/gi, fmt: (m) => fmtTemp(m[1], m[2]) },
   { re: /\b(?:sats|spo2|sp o2|oxygen saturation|saturation|saturating)\s*(?:is|of|was|at)?\s*(\d{2,3})\s*(?:%|percent)?(?:\s+on\s+room\s+air)?/gi, fmt: (m) => `SpO2 ${m[1]}%` },
   { re: /\b(?:rr|respiratory rate|resp rate)\s*(?:is|of|was)?\s*(\d{1,2})\b/gi, fmt: (m) => `RR ${m[1]}` },
   { re: /\b(?:weight|weighs)\s*(?:is|of|was)?\s*(\d{2,3}(?:\.\d)?)\s*(?:kg|kilos?|kilograms?)\b/gi, fmt: (m) => `Wt ${m[1]} kg` },
+];
+
+const SUGAR: Record<string, string> = { fbs: "FBS", ppbs: "PPBS", grbs: "GRBS", cbg: "CBG" };
+
+/** Clause text that may hold a decimal ("2.5 ml") but stops at a sentence or clause end. */
+const CLAUSE = "(?:[^.;\\n\u0964]|\\.(?=\\d))";
+/** Word edges that work in any script (`\\b` only knows ASCII). */
+const START = "(?<![\\p{L}\\p{M}\\p{N}])";
+const END = "(?![\\p{L}\\p{M}\\p{N}])";
+const FORM = "(?:tab|tabs|tablet|tablets|cap|caps|capsule|capsules|syrup|syp|syr|inj|injection|(?:eye|ear|nasal) drops|ointment|oint|गोली)";
+const DOSE = "\\d+(?:\\.\\d+)?\\s*(?:mg|mcg|gm?|ml|iu)";
+const FREQ =
+  "(?:od|bd|bid|tds|tid|qid|hs|sos|stat|once (?:a day|daily)|twice (?:a day|daily)|thrice (?:a day|daily)|\\d-\\d-\\d|morning[- ](?:and )?night|din (?:mein|me) (?:ek|do|teen) baar|subah shaam|raat ko|दिन में (?:एक|दो|तीन) बार|सुबह शाम|रात को)";
+/**
+ * "Tab paracetamol 650 TDS x 5 days" (a form word, a name, and a dose or frequency in the same clause),
+ * and "Paracetamol 650 mg twice daily" (a dose with a unit and a frequency). "Took a tablet yesterday" stays out.
+ */
+const PRESCRIPTIONS = [
+  new RegExp(`${START}${FORM}\\.?\\s+\\p{L}(?=${CLAUSE}*?(?:${DOSE}${END}|${START}${FREQ}${END}))${CLAUSE}*`, "giu"),
+  new RegExp(`${START}\\p{L}[\\p{L}\\d-]*(?:\\s+\\p{L}[\\p{L}\\d-]*)?\\s+${DOSE}${END}${CLAUSE}*?${START}${FREQ}${END}${CLAUSE}*`, "giu"),
 ];
 
 const SEX: Record<string, string> = {
@@ -195,6 +345,7 @@ function extractPatterns(text: string): { rest: string; found: Extracted[] } {
     found.push({ path: "patient.age", text: m[1] });
     found.push({ path: "patient.sex", text: SEX[m[2].toLowerCase()] });
   });
+  for (const re of PRESCRIPTIONS) take(re, (m) => found.push({ path: "plan.plan", text: cleanSpoken(m[0]) }));
   for (const v of VITALS) take(v.re, (m) => found.push({ path: "objective.vitals", text: v.fmt(m) }));
 
   return { rest, found };
@@ -203,6 +354,7 @@ function extractPatterns(text: string): { rest: string; found: Extracted[] } {
 const NOISE = new Set(
   (
     "okay ok so and the a an um uh then next patient this is was on of in at to with he she they his her has had came come in now also right well yes no please " +
+    "thanks thank you good fine alright haan han ji accha acha achha theek thik chalo bas हाँ हां जी अच्छा ठीक चलो " +
     "बंदे बंदा बंदी का की के है हैं और यह ये कि इसका इसकी इसके इनका उसका मरीज मरीज़ पेशेंट तो भी में मे नाम थोड़ा थोड़ी अभी hai aur ka ki ke"
   ).split(" "),
 );
@@ -211,6 +363,28 @@ const NOISE = new Set(
 export function isMeaningful(text: string): boolean {
   const words = text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   return words.filter((w) => w.length >= 3 && !NOISE.has(w)).length >= 2;
+}
+
+// ---------- An unlabelled symptom ----------
+
+/** Symptom words that open a Chief Complaint. Add a line to teach a new one. */
+const SYMPTOMS = [
+  "fever", "cough", "cold", "headache", "head ache", "pain", "body ache", "body pain", "vomiting", "nausea",
+  "loose motions", "loose stools", "diarrhoea", "diarrhea", "breathlessness", "shortness of breath", "giddiness",
+  "dizziness", "weakness", "fatigue", "sore throat", "throat pain", "chest pain", "abdominal pain", "stomach pain",
+  "back pain", "joint pain", "burning micturition", "rash", "itching", "swelling", "palpitations", "runny nose",
+  "bukhar", "bukhaar", "khansi", "khaasi", "zukam", "sir dard", "sar dard", "pet dard", "dard", "ulti", "chakkar",
+  "kamzori", "jalan", "दर्द", "बुखार", "खांसी", "खाँसी", "जुकाम", "सिर दर्द", "पेट दर्द", "उल्टी", "चक्कर", "कमजोरी",
+];
+const SYMPTOM_LEAD = "(?:(?:patient|he|she|has|having|had|with|mild|severe|high|low|grade|sudden|c/o|ko|mujhe|use)\\s+)*";
+const SYMPTOM_START = new RegExp(`^${SYMPTOM_LEAD}(?:${SYMPTOMS.map(esc).join("|")})(?![\\p{L}\\p{M}\\p{N}])`, "iu");
+const NEGATED = /(?:^|[\s,])(?:no|not|denies|without|nil|nahi|nahin|नहीं)(?=[\s,.]|$)/iu;
+
+/** Unplaced words that open with a symptom and are short fill an empty Chief Complaint, so they never become a Leftover. */
+function symptomComplaint(leftover: string, note: SoapNote): string | null {
+  if (!leftover || note.subjective.chiefComplaint.trim()) return null;
+  if (leftover.split(/\s+/).length > 12 || NEGATED.test(leftover)) return null;
+  return SYMPTOM_START.test(leftover) ? leftover : null;
 }
 
 // ---------- The parser ----------
@@ -271,7 +445,12 @@ export function parseDictation(text: string, note: SoapNote, learned: LearnedCue
     placements.push({ path: f.path, text: f.text, mode: replace ? "replace" : "append" });
   }
 
-  const leftoverText = cleanSpoken(rest.replace(/(?:\s*[.,;:]\s*){2,}/g, ". ").replace(/^\s*[.,;:]\s*/, ""));
+  let leftoverText = cleanSpoken(rest.replace(/(?:\s*[.,;:]\s*){2,}/g, ". ").replace(/^\s*[.,;:]\s*/, ""));
+  const complaint = symptomComplaint(leftoverText, applyPlacements(note, placements));
+  if (complaint) {
+    placements.push({ path: "subjective.chiefComplaint", text: complaint, mode: "append" });
+    leftoverText = "";
+  }
   return {
     note: applyPlacements(note, placements),
     placements,

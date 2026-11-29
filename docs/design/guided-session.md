@@ -38,7 +38,7 @@ One short fixed question per field, the same wording as the baseline Gap questio
 
 | Say | Effect |
 | --- | --- |
-| "skip" | Leave the Current Field empty and move on. It stays a Gap. |
+| "skip" (or "next question", "pass", "not applicable", "chhodo", "aage"…: the full list is `GUIDED_SKIP_PHRASES` in `src/domain/voiceKeywords.ts`) | Leave the Current Field empty and move on. It stays a Gap. |
 | "none" / "nothing" | Content: writes "None" into the Current Field (e.g. Allergies: None). |
 | "back" | Undo the last phrase (remove what it added) and return to its field. Say again to undo further. If the field was edited since, the edit is kept and only the Current Field moves back. |
 | "more" | The next phrase is added to the same field; after it, the Current Field moves on as usual. |
