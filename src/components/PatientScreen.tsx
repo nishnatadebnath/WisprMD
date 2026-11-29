@@ -6,6 +6,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { applyNarrationResult, DEFAULT_PIN, finishNarration, type NarrationResult } from "@/domain/consultation";
 import { applyIdentity, missingIdentity, readAge, readName } from "@/domain/narration";
 import { setTour, useSayIntoBox, useTour } from "@/lib/demo";
+import { useDictationTarget } from "@/lib/dictationTarget";
 import { currentUser, getConsultation, getMemory, getState, saveConsultation, useStore } from "@/lib/store";
 
 /**
@@ -44,11 +45,24 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
   const [error, setError] = useState(false);
   const [askPin, setAskPin] = useState(false);
   const [badAnswer, setBadAnswer] = useState(false);
+  const [stillSending, setStillSending] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const tour = useTour();
 
   // Demo Tour: "Say it for me" drops a phrase into the box, as if Wispr Flow had typed it.
   useSayIntoBox(inputRef, (value) => onChange(value));
+  // Wispr Flow's words reach the box wherever the Patient taps, so they never have to click into it first.
+  useDictationTarget(inputRef, {
+    box: pending ? "busy" : "ready",
+    onChange,
+    onBlocked: () => setStillSending(true),
+  });
+  // The "say that again" line goes away on its own, like a toast.
+  useEffect(() => {
+    if (!stillSending) return;
+    const t = setTimeout(() => setStillSending(false), 5000);
+    return () => clearTimeout(t);
+  }, [stillSending]);
 
   // Keep the Patient on this screen: the browser's back button does nothing here.
   useEffect(() => {
@@ -142,6 +156,7 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
     const grew = value.length - text.length;
     setText(value);
     setBadAnswer(false);
+    setStillSending(false);
     // A name or age is one short phrase: handle it as soon as Wispr Flow drops it in (3+ characters at once),
     // never letter by letter as someone types.
     if (phase === "identity") {
@@ -254,6 +269,11 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
                 {missing === "age"
                   ? "Please say your age in years, for example 45 · कृपया अपनी उम्र सालों में बताइए, जैसे 45"
                   : "Please say your name · कृपया अपना नाम बताइए"}
+              </p>
+            )}
+            {stillSending && (
+              <p className="mt-3 text-ink-2">
+                Still sending your last answer, please say that again · पिछला जवाब भेजा जा रहा है, कृपया फिर से बोलिए
               </p>
             )}
             {error && (

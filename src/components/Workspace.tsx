@@ -39,6 +39,7 @@ import { FIELD_LABELS, FIELD_QUESTIONS, SECTIONS, soapNoteAsText, type FieldPath
 import { bestMatch, parseVoiceCommand } from "@/domain/voiceCommands";
 import { deleteConsultation, getConsultation, getMemory, getState, saveConsultation, setMemory, type State } from "@/lib/store";
 import { useSayIntoBox } from "@/lib/demo";
+import { useDictationTarget } from "@/lib/dictationTarget";
 import { signerOf, type User } from "@/domain/user";
 
 /** Saying (or typing) one of these at the end of a Dictation submits it. */
@@ -250,6 +251,16 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
 
   // Demo Tour: "Say it for me" drops a phrase into the Dictation box, as if Wispr Flow had typed it.
   useSayIntoBox(inputRef, onChange);
+  // Wispr Flow's words reach the Dictation box wherever focus is, so there is no need to click into it first.
+  useDictationTarget(inputRef, {
+    box: signed ? "signed" : pending ? "busy" : "ready",
+    onChange,
+    onBlocked: (reason) =>
+      setToast({
+        kind: "info",
+        message: reason === "signed" ? "This SOAP Note is Signed: Dictation not added" : "Still working on your last words: say that again in a moment",
+      }),
+  });
 
   function onChange(value: string) {
     const grew = value.length - text.length;
@@ -764,6 +775,7 @@ function EditableField({
   }
   return (
     <textarea
+      data-soap-field
       value={draft}
       onChange={(e) => {
         setDraft(e.target.value);
