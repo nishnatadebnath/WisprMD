@@ -32,6 +32,15 @@ npm run dev
 
 Open http://localhost:3000. Data is kept in your browser (localStorage); **Reset demo data** restores the synthetic patients.
 
+### Docker Compose
+
+```bash
+cp .env.example .env.local   # optional, but needed for AI features; add your GEMINI_API_KEY
+docker compose up --build
+```
+
+Open http://localhost:3000. The key is read at runtime, so after editing `.env.local` run `docker compose up -d --force-recreate` (no rebuild). Set `APP_PORT` to change the host port, e.g. `APP_PORT=8080 docker compose up`. Because data lives in localStorage, the container needs no volume or database.
+
 Deploying to Vercel: import the repo and set `GEMINI_API_KEY` as an environment variable (optionally `GEMINI_MODEL`).
 
 ## Project map
