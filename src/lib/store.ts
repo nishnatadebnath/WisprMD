@@ -234,6 +234,14 @@ export function registerPatient(input: { name: string; age: string; sex: string 
   return patient.id;
 }
 
+/** Saves or clears a Patient's optional phone number, already checked with `readPhone`. */
+export function setPatientPhone(patientId: string, phone: string | null) {
+  update((s) => ({
+    ...s,
+    patients: s.patients.map((p) => (p.id === patientId ? { ...p, phone: phone ?? undefined } : p)),
+  }));
+}
+
 /** Starts a new Case and its first Consultation for a Doctor. With no Patient, a new one is created. */
 export function startConsultation(patientId?: string, doctorId?: string): string {
   const s = load();

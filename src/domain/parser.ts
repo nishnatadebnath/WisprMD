@@ -210,7 +210,8 @@ const FILLERS = "(?:okay|ok|so|and|um+|uh+|now|then|also|next|right)";
 const CORRECTION = "(change|correct|update|replace)";
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&").replace(/ /g, "\\s+");
 
-type Hit = { start: number; contentStart: number; field: FieldPath; replace: boolean };
+/** `kept`: the cue's own word stays in the content ("CBC shows Hb 10"), so it is clinical content as much as a cue. */
+type Hit = { start: number; contentStart: number; field: FieldPath; replace: boolean; kept: boolean };
 
 function findCueHits(text: string, cues: Cue[]): Hit[] {
   const hits: Hit[] = [];
@@ -226,8 +227,9 @@ function findCueHits(text: string, cues: Cue[]): Hit[] {
       "giud",
     );
     for (const m of text.matchAll(re)) {
-      const contentStart = cue.keep && !m[1] ? m.indices![2][0] : m.index! + m[0].length;
-      hits.push({ start: m.index!, contentStart, field: cue.field, replace: Boolean(m[1]) });
+      const kept = !!cue.keep && !m[1];
+      const contentStart = kept ? m.indices![2][0] : m.index! + m[0].length;
+      hits.push({ start: m.index!, contentStart, field: cue.field, replace: Boolean(m[1]), kept });
     }
   }
   // Longest/earliest wins: drop hits that start inside another hit's cue.
@@ -407,15 +409,16 @@ export function exactCue(phrase: string, learned: LearnedCue[]): FieldPath | nul
 /**
  * A Section Cue at the very start of a phrase, followed by content ("Allergies penicillin",
  * "change allergies to sulfa drugs"). The rest of the phrase is the content, verbatim.
+ * `kept` says the cue's word is part of the content ("CBC with platelet count").
  */
 export function leadingCue(
   phrase: string,
   learned: LearnedCue[],
-): { path: FieldPath; content: string; replace: boolean } | null {
+): { path: FieldPath; content: string; replace: boolean; kept: boolean } | null {
   const first = findCueHits(phrase, allCues(learned))[0];
   if (!first || phrase.slice(0, first.start).trim()) return null;
   const content = cleanSpoken(phrase.slice(first.contentStart));
-  return content ? { path: first.field, content, replace: first.replace } : null;
+  return content ? { path: first.field, content, replace: first.replace, kept: first.kept } : null;
 }
 
 export function parseDictation(text: string, note: SoapNote, learned: LearnedCue[]): ParseResult {

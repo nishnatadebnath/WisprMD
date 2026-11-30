@@ -47,8 +47,10 @@ export function activeMs(activity: string[]): number {
   return total;
 }
 
+const wordCount = (text: string) => text.match(/[\p{L}\p{M}\p{N}]+/gu)?.length ?? 0;
+
 export function noteWords(note: SoapNote): number {
-  return noteFields(note).reduce((n, [, v]) => n + (v.match(/[\p{L}\p{M}\p{N}]+/gu)?.length ?? 0), 0);
+  return noteFields(note).reduce((n, [, v]) => n + wordCount(v), 0);
 }
 
 export const typingMs = (words: number, wpm: number) => (words / Math.max(1, wpm)) * 60_000;
@@ -221,4 +223,57 @@ export function formatDuration(ms: number): string {
   const m = Math.round(s / 60);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+// ---------- Demo Tour cards ----------
+
+/** The Handover Card's figures: what the Patient Narration saved the Doctor. */
+export type HandoverFigures = {
+  /** Narration Time, or null when the narration was not timed. */
+  narrationMs: number | null;
+  /** Filled fields still From Patient. */
+  patientFields: number;
+  patientWords: number;
+  /** The Typing Estimate of those words: typing the Doctor skips. */
+  typingMs: number;
+};
+
+/** What the Patient Narration saved the Doctor, for the Handover Card. */
+export function handoverFigures(c: Consultation, wpm: number): HandoverFigures {
+  const start = Date.parse(c.narration?.startedAt ?? "");
+  const end = Date.parse(c.narration?.finishedAt ?? "");
+  const fromPatient = noteFields(c.note).filter(([path, value]) => value.trim() && c.fieldSources[path] === "patient");
+  const patientWords = fromPatient.reduce((n, [, v]) => n + wordCount(v), 0);
+  return {
+    narrationMs: Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, end - start) : null,
+    patientFields: fromPatient.length,
+    patientWords,
+    typingMs: typingMs(patientWords, wpm),
+  };
+}
+
+/** Fields written by voice: the parser and the AI place the Clinician's speech, and From Patient fields are the Patient's. */
+const SPOKEN: FieldSource[] = ["parsed", "ai", "patient"];
+
+/** The Scorecard's figures for a Signed Consultation, as they stood at Sign-off. */
+export type ScorecardFigures = TimeFigures & {
+  /** Words spoken as a whole-number share of the words spoken or typed; fields from neither are left out. */
+  spokenPct: number;
+};
+
+/** The Scorecard's figures. Actions after Sign-off are left out, so the figures stay as they were when it was signed. */
+export function scorecard(c: Consultation, wpm: number): ScorecardFigures {
+  const signedAt = Date.parse(c.signedAt ?? "");
+  const activity = Number.isFinite(signedAt)
+    ? (c.activity ?? []).filter((a) => Date.parse(a.replace(/^break:/, "")) <= signedAt)
+    : c.activity;
+  let spoken = 0;
+  let typed = 0;
+  for (const [path, value] of noteFields(c.note)) {
+    const source = c.fieldSources[path];
+    if (!source) continue;
+    if (SPOKEN.includes(source)) spoken += wordCount(value);
+    else typed += wordCount(value);
+  }
+  return { ...timeFigures({ ...c, activity }, wpm), spokenPct: spoken + typed ? Math.round((spoken / (spoken + typed)) * 100) : 0 };
 }

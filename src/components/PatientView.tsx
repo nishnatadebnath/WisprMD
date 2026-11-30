@@ -3,14 +3,18 @@
 import { ChevronLeft, ChevronRight, Lock, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { use } from "react";
+import { use, useState } from "react";
+import type { Patient } from "@/domain/consultation";
+import { readPhone } from "@/domain/prescription";
 import { can } from "@/domain/roles";
-import { currentUser, startConsultation, useStore } from "@/lib/store";
+import { useTour } from "@/lib/demo";
+import { currentUser, setPatientPhone, startConsultation, useStore } from "@/lib/store";
 
 export function PatientView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const state = useStore();
   const router = useRouter();
+  const tour = useTour();
   if (!state) return null;
 
   const user = currentUser(state);
@@ -41,9 +45,11 @@ export function PatientView({ params }: { params: Promise<{ id: string }> }) {
         <div>
           <h1 className="text-[32px] font-medium leading-tight">{patient.name || "Unnamed patient"}</h1>
           <p className="figures mt-1 text-ink-2">{[patient.age && `${patient.age} y`, patient.sex].filter(Boolean).join(" · ")}</p>
+          <PatientPhone patient={patient} editable={can(user.role, "patient:create")} />
         </div>
         {can(user.role, "consultation:create") && (
           <button
+            data-tour="new-case"
             className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-sm font-medium text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] transition-[background-color,transform] duration-150 hover:bg-accent-hover active:scale-[0.98]"
             onClick={() => router.push(`/consultations/${startConsultation(id, user.id)}`)}
           >
@@ -72,7 +78,7 @@ export function PatientView({ params }: { params: Promise<{ id: string }> }) {
                   {state.consultations
                     .filter((c) => c.caseId === k.id && c.doctorId === user.id)
                     .map((c) => (
-                      <li key={c.id}>
+                      <li key={c.id} data-tour={tour?.consultationId === c.id ? "demo-consultation" : undefined}>
                         <Link
                           href={`/consultations/${c.id}`}
                           className="group grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-4 px-5 py-3 text-sm transition-colors duration-150 hover:bg-raised"
@@ -103,5 +109,70 @@ export function PatientView({ params }: { params: Promise<{ id: string }> }) {
         </>
       )}
     </div>
+  );
+}
+
+/** The Patient's optional WhatsApp number, for sharing a Prescription. Contact details, not clinical: anyone who can register Patients may change it. */
+function PatientPhone({ patient, editable }: { patient: Patient; editable: boolean }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (typed === null) {
+    return (
+      <p className="mt-1 flex items-center gap-2 text-sm text-ink-3">
+        <span>
+          WhatsApp: <span className="figures font-mono text-ink-2">{patient.phone ?? "not recorded"}</span>
+        </span>
+        {editable && (
+          <button onClick={() => setTyped(patient.phone ?? "")} className="text-accent underline-offset-2 hover:underline">
+            {patient.phone ? "Edit" : "Add"}
+          </button>
+        )}
+      </p>
+    );
+  }
+
+  const save = (value: string) => {
+    const read = readPhone(value);
+    if ("error" in read) return setError(read.error);
+    setPatientPhone(patient.id, read.phone);
+    setTyped(null);
+    setError(null);
+  };
+
+  return (
+    <form
+      className="mt-2 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save(typed);
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <input
+          autoFocus
+          type="tel"
+          value={typed}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            setError(null);
+          }}
+          aria-label="Patient's WhatsApp number"
+          aria-invalid={!!error}
+          placeholder="98765 43210"
+          className="figures h-8 w-48 rounded-lg border border-line-strong bg-canvas px-2.5 font-mono focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/20"
+        />
+        <button className="press h-8 rounded-lg bg-accent px-3 font-medium text-white hover:bg-accent-hover">Save</button>
+        {patient.phone && (
+          <button type="button" onClick={() => save("")} className="press h-8 rounded-lg border border-line px-3 text-ink-2 hover:text-ink">
+            Remove
+          </button>
+        )}
+        <button type="button" onClick={() => setTyped(null)} className="h-8 px-2 text-ink-3 hover:text-ink">
+          Cancel
+        </button>
+      </div>
+      {error && <p className="mt-1.5 text-danger">{error}</p>}
+    </form>
   );
 }

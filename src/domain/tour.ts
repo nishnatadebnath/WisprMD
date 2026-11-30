@@ -8,29 +8,62 @@ import { FIELD_LABELS, type FieldPath } from "./soap";
  */
 export type Journey = "patient" | "doctor";
 
-/** What a Tour Step can see: the Consultation, and whether the Clinician is being asked to confirm Sign-off. */
-export type TourContext = { c: Consultation; confirming: boolean };
+/**
+ * The screen a Tour Step happens on: the Patients list, a Patient's page, the Patient Screen, or the Doctor's workspace.
+ * Only the last two have a Consultation.
+ */
+export type TourScreen = "list" | "patient-page" | "patient" | "doctor";
 
-export type TourStep = {
+/**
+ * What a Tour Step can see: the page the viewer is on, the Journey's Consultation (none before the Doctor starts
+ * one), whether the Clinician is being asked to confirm Sign-off, and whether the viewer has opened the Prescription
+ * in WhatsApp (only the tour remembers that, never the Consultation).
+ */
+export type TourContext = { path: string; c: Consultation | null; confirming: boolean; shared?: boolean };
+
+/** What a step on the Patient Screen or the Doctor's workspace sees: the Consultation is there. */
+type CaseContext = TourContext & { c: Consultation };
+
+type Step<Ctx> = {
   id: string;
-  /** The screen the step happens on: the Patient Screen, or the Doctor's workspace. */
-  screen: "patient" | "doctor";
+  screen: TourScreen;
   /** The `data-tour` name of the element to highlight. */
   target?: string;
-  title: (ctx: TourContext) => string;
-  body: (ctx: TourContext) => string;
+  /** A card of figures the step shows under its text: the Handover Card or the Scorecard. */
+  card?: "handover" | "scorecard";
+  title: (ctx: Ctx) => string;
+  body: (ctx: Ctx) => string;
   /** The phrase "Say it for me" drops in, as if Wispr Flow had typed it; null when there is nothing to say. */
-  say?: (ctx: TourContext) => string | null;
+  say?: (ctx: Ctx) => string | null;
   /** True once the viewer has done what the step asks. A step that is done when reached is skipped. */
-  done: (ctx: TourContext) => boolean;
+  done: (ctx: Ctx) => boolean;
 };
+
+export type TourStep = Step<TourContext>;
+
+/** A step that needs the Consultation: with none yet it is not done and says nothing. */
+function caseStep(s: Step<CaseContext>): TourStep {
+  const has = (ctx: TourContext): ctx is CaseContext => ctx.c !== null;
+  return {
+    ...s,
+    title: (ctx) => (has(ctx) ? s.title(ctx) : ""),
+    body: (ctx) => (has(ctx) ? s.body(ctx) : ""),
+    say: s.say && ((ctx) => (has(ctx) ? s.say!(ctx) : null)),
+    done: (ctx) => has(ctx) && s.done(ctx),
+  };
+}
 
 export type TourState = {
   journey: Journey;
-  consultationId: string;
+  /** The Journey's Consultation; null in the Doctor Journey until the Doctor starts the new Case. */
+  consultationId: string | null;
+  /** The Patient the Doctor opens from the Patients list. */
+  patientId?: string;
   step: number;
   /** Whether the step was already done when it was reached (by Back): then only Next leaves it. */
   doneOnEntry: boolean;
+  /** Set once the viewer has pressed Share on the Signed note during this tour. */
+  shared?: boolean;
 };
 
 /** Synthetic demo lines. The narration leaves out the name on purpose, so the name check shows. */
@@ -55,9 +88,11 @@ const FIELD_PHRASES: Partial<Record<FieldPath, string>> = {
 };
 
 const narrationOf = (c: Consultation) => c.narration;
+/** Whether the viewer has left the Patients list for a Patient's page or a Consultation. */
+const onPatientOrConsultation = (path: string) => path.startsWith("/patients/") || path.startsWith("/consultations/");
 const openFlags = (c: Consultation) => c.redFlags.filter((f) => f.status === "open");
 
-const PATIENT_STEPS: TourStep[] = [
+const PATIENT_STEPS: TourStep[] = ([
   {
     id: "narrate",
     screen: "patient",
@@ -92,8 +127,26 @@ const PATIENT_STEPS: TourStep[] = [
     screen: "patient",
     target: "handover",
     title: () => "Back to the doctor",
-    body: () => "The Patient is done. Press “Continue as the doctor” to see what the Clinician gets.",
+    body: () => "The Patient is done. Press “Continue as the doctor”: the Doctor picks up from their Patients list.",
     done: ({ c }) => narrationOf(c)?.status === "done",
+  },
+  {
+    id: "find-patient",
+    screen: "list",
+    target: "demo-patient",
+    card: "handover",
+    title: () => "Find the Patient",
+    body: ({ c }) =>
+      `Back on the Doctor's Patients list, ${c.note.patient.name || "the Patient"} is there with a draft waiting from the narration. Open their record.`,
+    done: ({ path }) => onPatientOrConsultation(path),
+  },
+  {
+    id: "open-draft",
+    screen: "patient-page",
+    target: "demo-consultation",
+    title: () => "Open the draft",
+    body: () => "The Patient Narration started a new Case, and its Consultation is a Draft. Open it to take over as the Clinician.",
+    done: ({ path, c }) => path === `/consultations/${c.id}`,
   },
   {
     id: "from-patient",
@@ -104,16 +157,36 @@ const PATIENT_STEPS: TourStep[] = [
       "The Subjective section is already drafted, marked From patient until the Clinician confirms it. The AI never writes the Assessment or Plan.",
     done: () => false,
   },
+] satisfies Step<CaseContext>[]).map(caseStep);
+
+/** Before the Consultation: the Doctor picks a Patient from the list and starts a new Case for them. */
+const PICK_STEPS: TourStep[] = [
+  {
+    id: "pick-patient",
+    screen: "list",
+    target: "demo-patient",
+    title: () => "Open a Patient",
+    body: () => "This is the Doctor's Patients list. Meera Iyer is here today for the first time with this Doctor. Open her record.",
+    done: ({ path }) => onPatientOrConsultation(path),
+  },
+  {
+    id: "new-case",
+    screen: "patient-page",
+    target: "new-case",
+    title: () => "Start a new Case",
+    body: () => "A Case is one illness episode. Start a new one, and its first Consultation opens with her name, age and sex already filled in.",
+    done: ({ c }) => !!c,
+  },
 ];
 
-const DOCTOR_STEPS: TourStep[] = [
+const CONSULTATION_STEPS: TourStep[] = ([
   {
     id: "guided",
     screen: "doctor",
     target: "dictation",
     title: ({ c }) => (c.guided?.current ? `Guided Session: ${FIELD_LABELS[c.guided.current]}` : "Guided Session"),
     body: () =>
-      "The Guided Session asks for one field at a time, and each phrase goes straight into it with no AI call. Speak or type anything, or press “Say it for me”.",
+      "The Guided Session asks for one field at a time, and each phrase goes straight into it with no AI call. A known Patient's details are already in, so it starts past them. Speak or type anything, or press “Say it for me”.",
     say: ({ c }) => (c.guided?.current ? (FIELD_PHRASES[c.guided.current] ?? "None") : null),
     done: ({ c }) => !c.guided?.on || c.guided.current === null,
   },
@@ -162,12 +235,32 @@ const DOCTOR_STEPS: TourStep[] = [
     body: () => "The note is signed and locked, with the Clinician's Active Time and the Time Saved against typing it.",
     done: () => false,
   },
-];
+  {
+    id: "share",
+    screen: "doctor",
+    target: "share-prescription",
+    title: ({ shared }) => (shared ? "Ready to send in WhatsApp" : "Share the Prescription"),
+    body: ({ shared }) =>
+      shared
+        ? "WhatsApp opened with the Prescription filled in. The Clinician presses Send there; the app never sends it itself."
+        : "Press Share to send the Prescription to the Patient on WhatsApp: only the Assessment (as the Diagnosis) and Plan, exactly as written. " +
+          "Type your own number, or leave it blank and pick a contact in WhatsApp.",
+    done: ({ shared }) => !!shared,
+  },
+  {
+    id: "scorecard",
+    screen: "doctor",
+    card: "scorecard",
+    title: () => "What your voice saved",
+    body: () => "This Consultation, as it stood at Sign-off.",
+    done: () => false,
+  },
+] satisfies Step<CaseContext>[]).map(caseStep);
 
 export const JOURNEYS: Record<Journey, TourStep[]> = {
   // After the Patient Narration the doctor finishes the Guided Path, Reviews and signs; no Voice Correction.
-  patient: [...PATIENT_STEPS, ...DOCTOR_STEPS.filter((s) => s.id !== "correction")],
-  doctor: DOCTOR_STEPS,
+  patient: [...PATIENT_STEPS, ...CONSULTATION_STEPS.filter((s) => s.id !== "correction")],
+  doctor: [...PICK_STEPS, ...CONSULTATION_STEPS],
 };
 
 export function stepOf(t: TourState): TourStep {
@@ -182,8 +275,35 @@ function arrive(t: TourState, step: number, ctx: TourContext): TourState {
   return { ...t, step: i, doneOnEntry: steps[i].done(ctx) };
 }
 
-export function startTour(journey: Journey, consultationId: string, ctx: TourContext): TourState {
-  return arrive({ journey, consultationId, step: 0, doneOnEntry: false }, 0, ctx);
+export function startTour(
+  journey: Journey,
+  start: { consultationId: string; patientId?: string } | { consultationId: null; patientId: string },
+  ctx: TourContext,
+): TourState {
+  return arrive({ journey, ...start, step: 0, doneOnEntry: false }, 0, ctx);
+}
+
+/** The page a Tour Step's screen is on. */
+export function screenPath(t: Pick<TourState, "consultationId" | "patientId">, screen: TourScreen): string {
+  switch (screen) {
+    case "list":
+      return "/";
+    case "patient-page":
+      return `/patients/${t.patientId}`;
+    case "patient":
+      return `/narrate/${t.consultationId}`;
+    case "doctor":
+      return `/consultations/${t.consultationId}`;
+  }
+}
+
+/**
+ * The Doctor Journey's Consultation, once the Doctor has started the new Case: the open draft for its Patient.
+ * Other Journeys know theirs from the start.
+ */
+export function tourConsultation(t: TourState, consultations: Consultation[]): Consultation | null {
+  if (t.consultationId) return consultations.find((c) => c.id === t.consultationId) ?? null;
+  return consultations.find((c) => c.patientId === t.patientId && c.status === "draft") ?? null;
 }
 
 /** Moves on once the viewer has done what the current step asks. */

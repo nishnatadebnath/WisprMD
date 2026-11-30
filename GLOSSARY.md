@@ -62,6 +62,10 @@ _Avoid_: Approve, finalize, submit, sign up
 A dated note attached to a Signed SOAP Note to add or correct information after Sign-off, since a Signed SOAP Note itself never changes.
 _Avoid_: Edit, revision
 
+**Prescription**:
+What the Patient takes home after Sign-off: the Patient's name, age and sex, the Assessment (headed Diagnosis for the Patient) and the Plan exactly as written in the Signed SOAP Note (never reworded or translated), and who signed it and when. Only the Doctor who owns the Case can share it, and only once the note is Signed. Sharing hands it to WhatsApp for the Clinician to send, so the app never knows whether it was delivered.
+_Avoid_: Patient Summary (that is an AI rewrite), Rx, discharge note
+
 **Personal history**:
 The Patient's diet, appetite, sleep, bowel and bladder habits, habits (smoking, alcohol, tobacco), occupation and living situation, as one Subjective field.
 _Avoid_: Social history, lifestyle
@@ -188,9 +192,21 @@ An interactive walkthrough for showing the app to an audience, which coaches the
 _Avoid_: Guided mode, guided session, tutorial
 
 **Journey**:
-One of the two starting points of the Demo Tour. **Patient Journey**: begins with the Patient Screen and a Patient Narration, then continues as the Doctor. **Doctor Journey**: begins as the Doctor on a new Consultation, with no Patient Narration.
+One of the two starting points of the Demo Tour. **Patient Journey**: begins with the Patient Screen and a Patient Narration, then continues as the Doctor, who finds the Patient on the Patients list and opens their draft Consultation. **Doctor Journey**: begins as the Doctor at the Patients list, who opens a Patient and starts a new Case, with no Patient Narration.
 _Avoid_: Flow, staff journey (Staff has no clinical access)
 
 **Tour Step**:
 One instruction of a Journey, finished when the viewer does what it asks.
 _Avoid_: Slide, stage
+
+**Scorecard**:
+The card that ends a Journey, after the Prescription is shared, with that Consultation's figures as they stood at Sign-off: Time Saved as the headline (or, when it is not positive, the Typing Estimate beside the Active Time), the Active Time, how much of the note was spoken rather than typed, and the formula behind Time Saved. Shown only in the Demo Tour.
+_Avoid_: Summary (a Patient Summary is something else), results, report
+
+**Handover Card**:
+The card shown when the Patient Journey passes from the Patient to the Doctor, with what the Patient Narration saved the Doctor: how long the Patient spoke, that none of it was the Doctor's time, how many fields were ready From Patient before the Doctor began, and the Typing Estimate of those words. The Doctor Journey has none, since it has no Patient Narration.
+_Avoid_: Bridge, interstitial
+
+**Narration Time**:
+How long a Patient Narration took, from the device being handed to the Patient to it being handed back. Never part of Active Time.
+_Avoid_: Patient time, speaking time

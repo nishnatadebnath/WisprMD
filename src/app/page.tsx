@@ -7,12 +7,14 @@ import { useState } from "react";
 import { MarkLegend } from "@/components/MarkLegend";
 import { RegisterPatientDialog } from "@/components/RegisterPatientDialog";
 import { can } from "@/domain/roles";
+import { useTour } from "@/lib/demo";
 import { currentUser, resetDemoData, startConsultation, useStore } from "@/lib/store";
 
 export default function PatientsPage() {
   const state = useStore();
   const router = useRouter();
   const [registering, setRegistering] = useState(false);
+  const tour = useTour();
   if (!state) return null;
 
   const user = currentUser(state);
@@ -88,7 +90,7 @@ export default function PatientsPage() {
               : false;
             const latest = cases[0]?.title;
             return (
-              <li key={p.id}>
+              <li key={p.id} data-tour={tour?.patientId === p.id ? "demo-patient" : undefined}>
                 <Link
                   href={`/patients/${p.id}`}
                   className="group grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-center gap-6 px-5 py-3 transition-colors duration-150 hover:bg-raised"

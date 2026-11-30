@@ -50,3 +50,22 @@ describe("Skipping the Current Field by voice", () => {
     },
   );
 });
+
+describe("a phrase that starts with a word the note keeps", () => {
+  const onPlan = () => {
+    const c = fresh();
+    return { ...c, guided: { ...c.guided!, current: "plan.plan" as const } };
+  };
+
+  it("goes into the Current Field, not the field that word usually announces", () => {
+    const r = handleGuidedPhrase(onPlan(), "CBC with platelet count and dengue NS1 today, oral fluids", [])!;
+    expect(r.outcome).toEqual({ kind: "filled", path: "plan.plan" });
+    expect(r.consultation.note.plan.plan).toMatch(/^CBC with platelet count/);
+    expect(r.consultation.note.objective.investigations).toBe("");
+  });
+
+  it("still lets a Section Cue that only announces a field send the phrase there", () => {
+    const r = handleGuidedPhrase(onPlan(), "Allergies penicillin", [])!;
+    expect(r.outcome).toEqual({ kind: "filled", path: "subjective.allergies" });
+  });
+});

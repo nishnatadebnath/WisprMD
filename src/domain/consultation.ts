@@ -25,6 +25,8 @@ export type Patient = {
   name: string;
   age: string;
   sex: string;
+  /** Optional, for sharing the Prescription on WhatsApp: "+" and country code, e.g. "+919876543210". Never required. */
+  phone?: string;
   createdAt: string;
   /** Set when the Patient was created by starting a Consultation, so discarding that Draft removes them too. */
   createdForConsultationId?: string;
@@ -100,6 +102,9 @@ export type Narration = {
   followUps: { en: string; hi: string }[];
   /** Set when the narration described an emergency on the fixed list. */
   urgent?: string;
+  /** When the device was first handed to the Patient and when the narration finished (ISO), for Narration Time. */
+  startedAt?: string;
+  finishedAt?: string;
 };
 
 export type Consultation = {
@@ -276,9 +281,13 @@ export function applyReview(c: Consultation, reviewedNote: SoapNote, result: Rev
 
 // ---------- Patient Narration ----------
 
-export function startNarration(c: Consultation): Consultation {
+export function startNarration(c: Consultation, now?: string): Consultation {
   assertDraft(c);
-  return { ...c, narration: { status: "patient", transcript: c.narration?.transcript ?? [], followUps: c.narration?.followUps ?? [], urgent: c.narration?.urgent } };
+  const n = c.narration;
+  return {
+    ...c,
+    narration: { status: "patient", transcript: n?.transcript ?? [], followUps: n?.followUps ?? [], urgent: n?.urgent, startedAt: n?.startedAt ?? now },
+  };
 }
 
 /**
@@ -314,10 +323,10 @@ export function applyNarrationResult(c: Consultation, said: string, result: Narr
 }
 
 /** Hands the device back. A running Guided Session moves on past the fields the Patient Narration filled. */
-export function finishNarration(c: Consultation): Consultation {
+export function finishNarration(c: Consultation, now?: string): Consultation {
   if (!c.narration) return c;
   const guided = c.guided?.on ? { ...c.guided, current: nextField(c.note, c.guided.skipped) } : c.guided;
-  return { ...c, guided, narration: { ...c.narration, status: "done" } };
+  return { ...c, guided, narration: { ...c.narration, status: "done", finishedAt: c.narration.finishedAt ?? now } };
 }
 
 /** The Clinician accepts a Possible Problem: it is added to the Assessment as their own. */

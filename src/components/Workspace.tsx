@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AudioLines, Check, CornerUpRight, ChevronDown, ChevronLeft, Copy, Lightbulb, Lock, PenLine, Plus, Printer, TriangleAlert, UserRound } from "lucide-react";
+import { AudioLines, Check, CornerUpRight, ChevronDown, ChevronLeft, Copy, Lightbulb, Lock, MessageCircle, PenLine, Plus, Printer, TriangleAlert, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { MarkLegend } from "@/components/MarkLegend";
+import { SharePrescriptionDialog } from "@/components/SharePrescriptionDialog";
+import { canSharePrescription } from "@/domain/prescription";
 import {
   acceptProblem,
   acceptReferral,
@@ -23,6 +25,7 @@ import {
   startNarration,
   visibleReferrals,
   type Consultation,
+  type Patient,
   type PossibleProblem,
   type ReferralSuggestion,
   type Gap,
@@ -336,7 +339,8 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
             title="Let the Patient tell their story on this device before you start. Your PIN brings you back."
             onClick={() => {
               // The Patient's narration is never Clinician time: the gap after handing over does not count.
-              saveConsultation(recordBreak(startNarration(latest()), new Date().toISOString()));
+              const now = new Date().toISOString();
+              saveConsultation(recordBreak(startNarration(latest(), now), now));
               router.push(`/narrate/${c.id}`);
             }}
           >
@@ -487,6 +491,7 @@ export function Workspace({ state, consultation: c, user }: { state: State; cons
         {/* ---- SOAP Note: the "after" ---- */}
         <SoapNoteView
           c={c}
+          patient={state.patients.find((p) => p.id === c.patientId)}
           pending={pending}
           currentField={currentField}
           guidedOn={guidedOn}
@@ -583,6 +588,7 @@ function Kbd({ children }: { children: React.ReactNode }) {
 
 function SoapNoteView({
   c,
+  patient,
   pending,
   currentField,
   guidedOn,
@@ -591,6 +597,7 @@ function SoapNoteView({
   onEdit,
 }: {
   c: Consultation;
+  patient?: Patient;
   pending: null | "structuring" | "reviewing";
   currentField: FieldPath | null;
   guidedOn: boolean;
@@ -600,6 +607,7 @@ function SoapNoteView({
 }) {
   const signed = c.status === "signed";
   const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
   // A Guided Session shows the form straight away, so the Current Field is visible.
   const empty = !hasContent(c) && !guidedOn;
 
@@ -629,8 +637,12 @@ function SoapNoteView({
             }}
           />
           <IconButton icon={Printer} label="Print or PDF" onClick={() => window.print()} />
+          {canSharePrescription(c) && (
+            <IconButton icon={MessageCircle} label="Share on WhatsApp" tour="share-prescription" onClick={() => setSharing(true)} />
+          )}
         </div>
       </div>
+      {sharing && <SharePrescriptionDialog c={c} patient={patient} onClose={() => setSharing(false)} />}
 
       {pending && (
         <div className="no-print absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-card/80">
@@ -697,9 +709,10 @@ function StatusText({ signed }: { signed: boolean }) {
   );
 }
 
-function IconButton({ icon: Icon, label, onClick }: { icon: typeof Copy; label: string; onClick: () => void }) {
+function IconButton({ icon: Icon, label, tour, onClick }: { icon: typeof Copy; label: string; tour?: string; onClick: () => void }) {
   return (
     <button
+      data-tour={tour}
       className="press inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[13px] text-ink-2 hover:bg-raised hover:text-ink"
       onClick={onClick}
     >

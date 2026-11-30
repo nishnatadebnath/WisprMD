@@ -12,14 +12,14 @@ const JOURNEY_CARDS: { journey: Journey; icon: typeof UserRound; title: string; 
     icon: UserRound,
     title: "Patient Journey",
     body: "Starts with the device in the Patient's hands. They tell their story in their own words, then the doctor takes over.",
-    steps: ["Patient Narration, Hindi or English", "Name and age check", "Follow-up Questions", "Doctor finishes and signs"],
+    steps: ["Patient Narration, Hindi or English", "Name and age check", "Follow-up Questions", "Doctor finds them on the Patients list", "Doctor finishes and signs"],
   },
   {
     journey: "doctor",
     icon: Stethoscope,
     title: "Doctor Journey",
-    body: "Starts at a blank Consultation. The Guided Session asks for one field at a time, by voice, with no AI call.",
-    steps: ["Guided Session, field by field", "Voice Correction", "AI Review and Red Flags", "Sign-off"],
+    body: "Starts at the Patients list. The Doctor opens a Patient, starts a new Case, and the Guided Session asks for one field at a time, by voice, with no AI call.",
+    steps: ["Pick a Patient", "Start a new Case", "Guided Session, field by field", "Voice Correction", "AI Review and Red Flags", "Sign-off"],
   },
 ];
 

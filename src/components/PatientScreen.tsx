@@ -110,8 +110,9 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
 
   function continueAsDoctor() {
     const current = getConsultation(id);
-    if (current) saveConsultation(finishNarration(current));
-    router.push(`/consultations/${id}`);
+    if (current) saveConsultation(finishNarration(current, new Date().toISOString()));
+    // The Demo Tour picks up at the Doctor's Patients list, where the Doctor finds this Patient.
+    router.push("/");
   }
 
   /** Demo Tour: leave the Journey and go back to the demo's start. */
@@ -171,7 +172,7 @@ export function PatientScreen({ params }: { params: Promise<{ id: string }> }) {
     const expected = currentUser(getState())?.pin || DEFAULT_PIN;
     if (pin !== expected) return false;
     const current = getConsultation(id);
-    if (current) saveConsultation(finishNarration(current));
+    if (current) saveConsultation(finishNarration(current, new Date().toISOString()));
     router.push(`/consultations/${id}`);
     return true;
   }

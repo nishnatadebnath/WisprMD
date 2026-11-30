@@ -130,8 +130,10 @@ export function handleGuidedPhrase(
   const jump = exactCue(phrase, learned);
   if (jump) return done(c, { ...g, current: jump }, { kind: "jumped", path: jump });
 
+  // A cue whose word is clinical content ("CBC with platelet count…" while the Plan is asked for) is an answer to
+  // the Current Field, not a move away from it. A cue that only announces a field ("Allergies penicillin") still moves.
   const lead = leadingCue(phrase, learned);
-  if (lead) return fill(c, g, phrase, lead.path, lead.content, lead.replace);
+  if (lead && !(lead.kept && g.current)) return fill(c, g, phrase, lead.path, lead.content, lead.replace);
 
   if (!g.current) return null;
   const text = /^(none|nothing|nil|no)$/.test(word) ? "None" : cleanSpoken(phrase);

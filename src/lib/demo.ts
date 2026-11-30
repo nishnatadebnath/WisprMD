@@ -3,7 +3,7 @@
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { recordBreak } from "@/domain/analytics";
 import { startNarration } from "@/domain/consultation";
-import { startTour, type Journey, type TourState } from "@/domain/tour";
+import { screenPath, startTour, type Journey, type TourState, type TourStep } from "@/domain/tour";
 import { DEMO_ACCOUNTS } from "@/domain/user";
 import { getConsultation, getState, login, resetDemoData, saveConsultation, startConsultation, currentUser } from "@/lib/store";
 
@@ -29,6 +29,12 @@ export function setTour(next: TourState | null) {
   listeners.forEach((l) => l());
 }
 
+/** Share was pressed on the Signed note: the tour remembers it (the Consultation never does). */
+export function markPrescriptionShared() {
+  const t = load();
+  if (t && !t.shared) setTour({ ...t, shared: true });
+}
+
 export function getTour(): TourState | null {
   return load();
 }
@@ -44,25 +50,46 @@ export function useTour(): TourState | null {
   );
 }
 
-/** The page a Tour Step's screen is on: the Patient Screen or the Doctor's workspace. */
-export function journeyPath(t: Pick<TourState, "consultationId">, screen: "patient" | "doctor"): string {
-  return screen === "patient" ? `/narrate/${t.consultationId}` : `/consultations/${t.consultationId}`;
-}
+/** The Patient the Doctor Journey opens: a seeded Patient with no Case yet. */
+const DOCTOR_JOURNEY_PATIENT = "p-meera";
 
 /**
- * Starts a Journey from fresh demo data in this browser, so every run looks the same: signs in as the demo Doctor
- * and opens a new Consultation, handed to the Patient for the Patient Journey. Returns the page to open.
+ * Starts a Journey from fresh demo data in this browser, so every run looks the same, signed in as the demo Doctor.
+ * The Patient Journey opens a new Consultation handed to the Patient, whose Doctor later finds it from the Patients
+ * list; the Doctor Journey opens the Patients list.
+ * Returns the page to open.
  */
 export function startJourney(journey: Journey): string {
   resetDemoData();
   const doctor = DEMO_ACCOUNTS.find((a) => a.role === "doctor");
   if (!doctor || login(doctor.email, doctor.password)) throw new Error("The demo Doctor account is missing.");
+  if (journey === "doctor") {
+    const tour = startTour("doctor", { consultationId: null, patientId: DOCTOR_JOURNEY_PATIENT }, { path: "/", c: null, confirming: false });
+    setTour(tour);
+    return screenPath(tour, "list");
+  }
   const user = currentUser(getState());
   const id = startConsultation(undefined, user?.id);
-  if (journey === "patient") saveConsultation(recordBreak(startNarration(getConsultation(id)!), new Date().toISOString()));
-  const tour = startTour(journey, id, { c: getConsultation(id)!, confirming: false });
+  const c = getConsultation(id)!;
+  const now = new Date().toISOString();
+  saveConsultation(recordBreak(startNarration(c, now), now));
+  const tour = startTour(journey, { consultationId: id, patientId: c.patientId }, { path: `/narrate/${id}`, c: getConsultation(id)!, confirming: false });
   setTour(tour);
-  return journeyPath(tour, journey === "patient" ? "patient" : "doctor");
+  return screenPath(tour, "patient");
+}
+
+/**
+ * Next on a step that asks for a click: does the click for the viewer and returns the page it leads to, or null
+ * when the step asks for nothing to be clicked.
+ */
+export function clickForMe(step: TourStep, t: TourState): string | null {
+  if (step.id === "pick-patient" || step.id === "find-patient") return screenPath(t, "patient-page");
+  if (step.id === "open-draft") return screenPath(t, "doctor");
+  if (step.id === "new-case" && t.patientId) {
+    const user = currentUser(getState());
+    return `/consultations/${startConsultation(t.patientId, user?.id)}`;
+  }
+  return null;
 }
 
 /** "Say it for me": drops a phrase into the screen's Dictation box, as if Wispr Flow had typed it. */

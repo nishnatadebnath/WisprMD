@@ -4,9 +4,11 @@ import { ArrowLeft, ArrowRight, AudioLines, RotateCcw, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { backTour, JOURNEYS, nextTour, stepOf, syncTour, type TourContext } from "@/domain/tour";
-import { journeyPath, sayForMe, setTour, startJourney, useTour } from "@/lib/demo";
+import { backTour, JOURNEYS, nextTour, screenPath, stepOf, syncTour, tourConsultation, type TourContext, type TourState } from "@/domain/tour";
+import { DEFAULT_WPM } from "@/domain/analytics";
+import { clickForMe, sayForMe, setTour, startJourney, useTour } from "@/lib/demo";
 import { useStore } from "@/lib/store";
+import { HandoverCard, Scorecard } from "./TourCards";
 
 const JOURNEY_NAMES = { patient: "Patient Journey", doctor: "Doctor Journey" } as const;
 
@@ -24,9 +26,9 @@ export function DemoTour() {
   const [box, setBox] = useState<Box | null>(null);
   const [confirming, setConfirming] = useState(false);
 
-  const c = tour && state ? state.consultations.find((x) => x.id === tour.consultationId) : undefined;
-  const step = tour && c ? stepOf(tour) : null;
-  const here = !!(tour && step && pathname === journeyPath(tour, step.screen));
+  const c = tour && state ? tourConsultation(tour, state.consultations) : null;
+  const step = tour && state ? stepOf(tour) : null;
+  const here = !!(tour && step && pathname === screenPath(tour, step.screen));
 
   // Follow the highlighted element as the page scrolls or changes, and read whether Sign-off awaits "confirm".
   useEffect(() => {
@@ -56,14 +58,22 @@ export function DemoTour() {
     return () => clearTimeout(t);
   }, [here, step?.target, step?.id]);
 
-  const ctx: TourContext | null = c ? { c, confirming } : null;
+  const ctx: TourContext | null = tour && state ? { path: pathname, c, confirming, shared: !!tour.shared } : null;
 
-  // Move on once the viewer has done what the step asks.
+  // Hold on to the Consultation once the Doctor has started it, and move on once the viewer has done what the step asks.
   useEffect(() => {
     if (!tour || !ctx) return;
-    const next = syncTour(tour, ctx);
+    const bound = c && !tour.consultationId ? { ...tour, consultationId: c.id } : tour;
+    const next = syncTour(bound, ctx);
     if (next !== tour) setTour(next);
   });
+
+  // Back and Next open the page the step they land on happens on.
+  const go = (next: TourState) => {
+    setTour(next);
+    const path = screenPath(next, stepOf(next).screen);
+    if (path !== pathname) router.push(path);
+  };
 
   if (!tour || !step || !ctx || !state) return null;
   if (pathname === "/demo" || pathname === "/login") return null;
@@ -72,7 +82,7 @@ export function DemoTour() {
     return (
       <div className="no-print fixed bottom-6 right-6 z-30 flex items-center gap-3 rounded-full border border-line bg-card py-1.5 pl-4 pr-1.5 text-sm shadow-[0_8px_24px_rgba(0,0,0,0.12)]">
         <span className="text-ink-2">Demo tour paused</span>
-        <Link href={journeyPath(tour, step.screen)} className="press inline-flex h-8 items-center gap-1 rounded-full bg-accent px-3 font-medium text-white">
+        <Link href={screenPath(tour, step.screen)} className="press inline-flex h-8 items-center gap-1 rounded-full bg-accent px-3 font-medium text-white">
           Resume
           <ArrowRight size={14} strokeWidth={1.75} aria-hidden />
         </Link>
@@ -126,6 +136,8 @@ export function DemoTour() {
         <div key={step.id} className="enter">
           <h2 className="mt-2 font-medium">{step.title(ctx)}</h2>
           <p className="mt-1.5 text-sm leading-6 text-ink-2">{step.body(ctx)}</p>
+          {c && step.card === "handover" && <HandoverCard c={c} wpm={state.analytics?.wpm ?? DEFAULT_WPM} />}
+          {c && step.card === "scorecard" && <Scorecard c={c} wpm={state.analytics?.wpm ?? DEFAULT_WPM} />}
           {phrase && (
             <button
               onClick={() => sayForMe(phrase)}
@@ -141,7 +153,7 @@ export function DemoTour() {
         </div>
         <div className="mt-4 flex items-center justify-between gap-2">
           <button
-            onClick={() => setTour(backTour(tour, ctx))}
+            onClick={() => go(backTour(tour, ctx))}
             disabled={tour.step === 0}
             className="press inline-flex h-8 items-center gap-1 rounded-lg px-2 text-sm text-ink-2 hover:bg-raised hover:text-ink disabled:opacity-0"
           >
@@ -169,7 +181,12 @@ export function DemoTour() {
             </div>
           ) : (
             <button
-              onClick={() => setTour(nextTour(tour, ctx))}
+              onClick={() => {
+                // A step that asks for a click: Next does the click, and the tour moves on as if the viewer had.
+                const clicked = step.done(ctx) ? null : clickForMe(step, tour);
+                if (clicked) router.push(clicked);
+                else go(nextTour(tour, ctx));
+              }}
               className="press inline-flex h-8 items-center gap-1 rounded-lg border border-line px-3 text-sm text-ink-2 hover:bg-raised hover:text-ink"
             >
               Next
