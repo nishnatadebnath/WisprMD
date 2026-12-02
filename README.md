@@ -3,7 +3,7 @@
 Voice-first case-taking for clinicians, built for the Wispr Flow hackathon.
 Speak naturally (with [Wispr Flow](https://wisprflow.ai)) and get a structured **SOAP Note** that you can correct and sign off by voice.
 
-**Live demo: https://wisprmd.vercel.app**
+**Live demo: https://wisprmd.vercel.app/demo**
 
 > Hackathon demo · synthetic data only · **not for clinical use**.
 
