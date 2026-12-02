@@ -3,11 +3,13 @@
 Voice-first case-taking for clinicians, built for the Wispr Flow hackathon.
 Speak naturally (with [Wispr Flow](https://wisprflow.ai)) and get a structured **SOAP Note** that you can correct and sign off by voice.
 
+**Live demo: https://wisprmd.vercel.app**
+
 > Hackathon demo · synthetic data only · **not for clinical use**.
 
 ## Demo Tour
 
-The live link opens on `/demo` (signed-out visitors to any page land there too; `/login` is linked from it), with two Journeys:
+The [live link](https://wisprmd.vercel.app) opens on `/demo` (signed-out visitors to any page land there too; `/login` is linked from it), with two Journeys:
 
 - **Patient Journey**: opens on the locked Patient Screen. The Patient tells their story, is asked for their name and age if the story left them out, answers up to 3 Follow-up Questions, then **Continue as the doctor** (no PIN, in the demo only) opens the Doctor's Patients list, where the Doctor finds the Patient, opens their draft Consultation, and finishes, Reviews and signs.
 - **Doctor Journey**: opens on the Patients list. The Doctor opens a Patient (Meera Iyer), starts a **New Case**, and finishes the Guided Session from Chief complaint on (her name, age and sex are already known), then a Voice Correction, the Review, any Red Flag, and Sign-off.
